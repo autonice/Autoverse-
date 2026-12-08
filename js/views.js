@@ -244,7 +244,7 @@
       html: '<div class="hero" style="--rc:' + r.color + '">' + (scan.url ? '<img src="' + scan.url + '" alt="">' : '🚗') + '<div class="over"><div class="row">' + UI.rarityBadge(d.rarity) + '<span class="badge">' + esc(d.code) + '</span><span class="badge">100 %</span></div><h2 style="margin-top:6px">' + esc(d.name) + '</h2></div></div>' +
         (scan.size ? '<p class="small muted center">Foto komprimiert auf ' + Math.round(scan.size / 1024) + ' KB</p>' : '') +
         '<div class="card"><div class="power"><div class="pi">' + esc(pw ? pw.icon : '❔') + '</div><div class="grow"><b>' + esc(pw ? pw.name : '–') + '</b> <span class="stars">' + UI.stars(d.strength) + '</span><div class="small muted">' + esc(pw ? pw.desc : '') + '</div><div class="small" style="margin-top:6px">📜 ' + esc(pw ? pw.rules : '') + '</div></div></div>' +
-        '<div class="divider"></div><div class="row"><span class="grow muted">Fahrzeugpreis</span><b style="font-size:20px">' + U.money(d.price) + '</b></div></div>' +
+        '<div class="divider"></div><div class="row"><span class="grow muted">Fahrzeugpreis' + (C.inflation().factor > 1 ? '<br><span class="small">inkl. Preisfaktor ×' + String(C.inflation().factor).replace('.', ',') + '</span>' : '') + '</span><b style="font-size:20px">' + U.money(d.price) + '</b></div></div>' +
         '<div class="chips" style="margin-bottom:14px"><button data-act="reroll" data-k="all">🎲 Alles neu</button><button data-act="reroll" data-k="name">🎲 Name</button><button data-act="reroll" data-k="power">🎲 Superkraft</button><button data-act="reroll" data-k="rarity">🎲 Seltenheit</button></div>' +
         '<div class="card"><label class="f"><span>Name (änderbar)</span><input class="in" name="cname" value="' + esc(d.name) + '" maxlength="40"></label>' +
         '<label class="f"><span>Besitzer</span></label>' + UI.playerChips('owner', d.ownerId, { bank: 'Niemand' }) +
@@ -752,6 +752,9 @@
         '<div class="card"><h3>💎 Seltenheiten</h3><p class="small muted">Wahrscheinlichkeit in % und Preisbereich in €. Die Summe muss nicht genau 100 sein – es wird anteilig gerechnet.</p>' +
         '<table class="rt"><tr><th>Stufe</th><th>%</th><th>Min €</th><th>Max €</th></tr>' + st.rarities.map((r, i) => '<tr><td><span class="dot" style="background:' + r.color + '"></span> ' + esc(r.name) + '</td><td><input data-r="' + i + '" data-f="prob" inputmode="decimal" value="' + r.prob + '"></td><td><input data-r="' + i + '" data-f="min" inputmode="numeric" value="' + U.num(r.min) + '"></td><td><input data-r="' + i + '" data-f="max" inputmode="numeric" value="' + U.num(r.max) + '"></td></tr>').join('') + '</table>' +
         '<p class="small" style="margin-bottom:0">Summe: <b class="' + (Math.abs(sum - 100) < 0.01 ? 'pos' : '') + '">' + sum + ' %</b></p></div>' +
+        '<div class="card"><h3>📈 Preisfaktor</h3><label class="switch"><span>Autopreise steigen mit dem Geld im Spiel</span><input type="checkbox" data-b="inflation"' + (st.inflation !== false ? ' checked' : '') + '></label>' +
+        (() => { const inf = C.inflation(); return '<p class="small muted">Geld im Spiel: ' + U.money(inf.total) + ' · Startkapital aller Spieler: ' + U.money(inf.ref) + '<br>Aktueller Faktor: <b>×' + String(inf.factor).replace('.', ',') + '</b>. Gilt für neu gescannte Autos. Der Faktor sinkt nie unter 1.</p>' +
+          (C.revalueStep() > 1 && C.state.cars.length ? '<button class="btn block" data-act="revalue">Vorhandene ' + C.state.cars.length + ' Autos ×' + String(C.revalueStep()).replace('.', ',') + ' aufwerten</button>' : '<p class="small muted">Vorhandene Autos sind auf dem aktuellen Preisniveau.</p>'); })() + '</div>' +
         '<div class="card"><h3>🔧 Werkstatt</h3><label class="f" style="margin-top:10px"><span>Reparaturkosten je 1 % Schaden (in % des Fahrzeugwerts)</span><input class="in" data-s="repairPct" inputmode="decimal" value="' + String(st.repairPct).replace('.', ',') + '"></label>' +
         '<div class="grid2">' + ['armor', 'speed', 'power', 'ability'].map((k) => '<label class="f"><span>' + esc(C.UPGRADE_NAMES[k]) + ' (Basis €)</span><input class="in" data-u="' + k + '" inputmode="numeric" value="' + U.num(st.upgradeCost[k]) + '"></label>').join('') + '</div>' +
         '<p class="small muted">Kosten steigen mit jeder Stufe (Basis × Stufe).</p><label class="f"><span>Wertsteigerung durch Verbesserungen (% der Kosten)</span><input class="in" data-s="upgradeValuePct" inputmode="numeric" value="' + st.upgradeValuePct + '"></label></div>' +
@@ -780,6 +783,7 @@
         else U.$('[data-storage]', el).textContent = '';
       },
       acts: {
+        revalue: async () => { const f = C.revalueStep(); if (await UI.confirm({ title: 'Alle Autos aufwerten?', text: 'Jeder Fahrzeugwert wird mit ×' + String(f).replace('.', ',') + ' multipliziert. Das ist einmalig, wird im Verlauf jedes Autos vermerkt und lässt sich über einen Wiederherstellungspunkt zurückholen.', ok: 'Aufwerten' })) { await C.flush(); await C.snapshot('Vor Aufwertung der Autos'); UI.run(() => C.revalueCars(), 'Autos aufgewertet'); } },
         evToggle: (t) => C.updateSettings((st2) => { st2.eventToggles[t.dataset.k] = st2.eventToggles[t.dataset.k] === false; }),
         resetSettings: async () => { if (await UI.confirm({ title: 'Einstellungen zurücksetzen?', text: 'Preise, Wahrscheinlichkeiten und Kosten werden auf Standard gesetzt. Spieler, Autos und Superkräfte bleiben unverändert.', ok: 'Zurücksetzen', danger: true })) C.updateSettings((st2) => { Object.assign(st2, C.defaultSettings()); }); }
       }
@@ -793,6 +797,6 @@
       .map(([k, e, t, s]) => '<button class="item" data-go="' + k + '"><span class="avatar">' + e + '</span><div class="mid"><div class="t">' + t + '</div><div class="s">' + esc(s) + '</div></div><span class="muted">›</span></button>').join('') + '</div>' +
       (UI.canFullscreen() ? '<button class="btn block" style="margin-top:12px" data-act="fullscreen">⛶ Vollbild umschalten</button>' : '') +
       '<div class="card small muted" style="margin-top:16px"><b>Zum Home-Bildschirm hinzufügen</b><br>iPhone (Safari): Teilen-Symbol → „Zum Home-Bildschirm“.<br>Android (Chrome): Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.<br>Danach funktioniert AutoVerse auch offline.</div>' +
-      '<p class="center small muted">AutoVerse V1.0 · alle Daten bleiben auf diesem Gerät</p>'
+      '<p class="center small muted">AutoVerse V1.1 · alle Daten bleiben auf diesem Gerät</p>'
   });
 })(window.AV);

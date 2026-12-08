@@ -1,5 +1,5 @@
 /* AutoVerse – Offline-Cache. Version erhöhen, wenn Dateien geändert werden. */
-const CACHE = 'autoverse-v1.0.0';
+const CACHE = 'autoverse-v1.1.0';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/util.js', 'js/data.js', 'js/db.js', 'js/grid.js', 'js/core.js', 'js/ui.js', 'js/views.js', 'js/mapui.js', 'js/app.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

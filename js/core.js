@@ -25,7 +25,8 @@
     landPricePerCell: 100,
     eventsEnabled: true,
     eventToggles: Object.fromEntries(D.EVENTS.map((e) => [e.key, true])),
-    eventScale: 100          // Stärke der vorgeschlagenen Auswirkungen in %
+    eventScale: 100,         // Stärke der vorgeschlagenen Auswirkungen in %
+    inflation: true          // Autopreise steigen mit dem Geld im Spiel
   });
   C.emptyMap = () => ({ w: 0, h: 0, cells: '', islands: [], plots: [], markers: [], lines: [], islandSeq: 0 });
 
@@ -420,10 +421,19 @@
     const pw = C.power(powerId); const base = pw ? Number(pw.strength) || 1 : 1;
     return U.clamp(Math.round(base + (C.rarity(rarityKey).bonus || 0) + U.randInt(0, 1)), 1, 10);
   };
+  /* Preisfaktor: Geld aller Spieler im Verhältnis zu ihrem Startkapital. Nie unter 1, höchstens 20. */
+  C.inflation = () => {
+    const ps = C.players();
+    const total = ps.reduce((a, p) => a + p.balance, 0);
+    const ref = ps.reduce((a, p) => a + (p.startCapital || 0), 0);
+    const on = C.state.settings.inflation !== false;
+    const factor = on && ref > 0 ? Math.round(U.clamp(total / ref, 1, 20) * 100) / 100 : 1;
+    return { total, ref, factor, on };
+  };
   C.calcPrice = (rarityKey, strength) => {
     const r = C.rarity(rarityKey);
     const min = Number(r.min) || 0, max = Math.max(min, Number(r.max) || 0);
-    const base = U.randInt(min, max) * (0.85 + strength * 0.03);
+    const base = U.randInt(min, max) * (0.85 + strength * 0.03) * C.inflation().factor;
     return Math.max(50, Math.round(base / 50) * 50);
   };
   C.rollCar = () => {
@@ -465,6 +475,14 @@
   });
   /* Direkter Besitzerwechsel durch den Spielleiter (ohne Geld) */
   C.setCarOwner = (id, ownerId, key) => C.book({ type: 'owner', key, title: 'Besitzerwechsel', cars: [{ carId: id, from: (C.car(id) || {}).ownerId || null, to: ownerId || null }] });
+  /* Alle Fahrzeugwerte einmalig mit einem Faktor multiplizieren (Spielleiter) */
+  /* Bestehende Autos auf den aktuellen Faktor bringen. Bereits angewendete Faktoren werden nicht doppelt gerechnet. */
+  C.revalueStep = () => Math.round(C.inflation().factor / (C.state.settings.appliedFactor || 1) * 100) / 100;
+  C.revalueCars = () => C.mutate((s) => {
+    const factor = C.revalueStep(); if (!(factor > 1)) fail('Die Autos sind schon auf dem aktuellen Preisniveau.');
+    s.settings.appliedFactor = C.inflation().factor;
+    s.cars.forEach((c) => { c.price = Math.max(50, Math.round(c.price * factor / 50) * 50); c.log.unshift({ ts: Date.now(), text: 'Wert angepasst (×' + String(factor).replace('.', ',') + ')' }); });
+  });
   C.deleteCar = (id) => C.mutate((s) => {
     if (C.carLock(id)) fail('Das Fahrzeug ist im Laden oder in einer Auktion. Bitte zuerst dort entfernen.');
     s.cars = s.cars.filter((c) => c.id !== id);
