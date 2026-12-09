@@ -140,7 +140,7 @@
     return best;
   };
   /* Neuer Spielstand: Spieler anlegen, Autos fair verteilen, Rest zum Händler */
-  C.runSetup = ({ players, startCapital, startCars, dealerSlots, plan }) => C.mutate((s) => {
+  C.runSetup = ({ players, startCapital, startCars, dealerSlots, plan, bankStart }) => C.mutate((s) => {
     if (C.players().length) fail('Dieser Spielstand hat schon Spieler. Der Assistent ist nur für neue Spielstände.');
     const names = players.map((n) => String(n || '').trim());
     if (names.length < 1) fail('Mindestens ein Spieler.');
@@ -154,8 +154,10 @@
     names.forEach((name, i) => {
       const p = { id: U.uid('p'), name, avatar: D.AVATARS[i % D.AVATARS.length], color: D.PLAYER_COLORS[i % D.PLAYER_COLORS.length], photoId: null, balance: 0, startCapital: cap, created: Date.now(), deleted: false };
       s.players.push(p); created.push(p);
-      if (cap > 0) C.commit({ type: 'start', title: 'Startkapital', money: [{ from: null, to: p.id, amount: cap }] });
+      if (cap > 0) C.commit({ type: 'start', title: 'Startkapital', mint: cap, money: [{ from: null, to: p.id, amount: cap }] });
     });
+    const bs = int(bankStart || 0, 'Startgeld der Weltbank', true);
+    if (bs > 0) C.commit({ type: 'mint', title: 'Startreserve der Weltbank', mint: bs });
     if (plan) plan.groups.forEach((g, i) => g.forEach((c) => {
       if (!C.car(c.id) || C.car(c.id).ownerId) return;
       C.commit({ type: 'owner', title: 'Startfahrzeug: ' + c.name, cars: [{ carId: c.id, from: null, to: created[i].id }] });
@@ -273,6 +275,84 @@
       if (k.rounds && k.roundsPaid >= k.rounds) { k.status = 'ended'; hist(k, 'Vertragsdauer abgelaufen (' + k.rounds + ' Runden)'); out.ended++; }
     });
     s.round = round + 1;
+    out.base = payBaseSalary(s);
     return out;
+  });
+
+  /* =================== Weltbank =================== */
+  C.TX_TYPES.basesalary = 'Grundgehalt';
+  C.salaryOf = (p) => (p.baseSalary != null ? p.baseSalary : C.state.settings.baseSalary) || 0;
+  /* Grundgehalt für die gerade begonnene Runde. Pro Runde höchstens einmal (Schlüssel + salaryRound).
+     Reicht die Reserve nicht, wird das Vorhandene gleichmäßig verteilt (gleicher Anteil für alle, höchstens ihr Gehalt). */
+  const payBaseSalary = (s) => {
+    const out = { paid: 0, sum: 0, short: false, off: false };
+    if (!s.settings.baseSalaryOn) { out.off = true; return out; }
+    if (s.bank.salaryRound >= s.round) return out;
+    const key = 'base-r' + s.round + '-' + s.id;
+    if (s.usedKeys.includes(key)) return out;
+    const ps = C.players().map((p) => ({ p, want: Math.max(0, Math.round(C.salaryOf(p))) })).filter((x) => x.want > 0);
+    const need = ps.reduce((a, x) => a + x.want, 0);
+    let pay = ps.map((x) => x.want);
+    if (need > s.bank.balance) {
+      // Gleichmäßig verteilen: alle bekommen denselben Betrag (gedeckelt auf ihr Gehalt), Rest bleibt in der Bank
+      out.short = true; let left = s.bank.balance; pay = ps.map(() => 0);
+      const order = ps.map((_, i) => i).sort((x, y) => ps[x].want - ps[y].want);
+      order.forEach((i, n) => { const give = Math.min(ps[i].want, Math.floor(left / (order.length - n))); pay[i] = give; left -= give; });
+    }
+    const money = ps.map((x, i) => ({ from: null, to: x.p.id, amount: pay[i] })).filter((m) => m.amount > 0);
+    s.bank.salaryRound = s.round;
+    if (!money.length) { s.usedKeys.push(key); return out; }
+    C.commit({ type: 'basesalary', key, title: 'Grundgehalt Runde ' + s.round + (out.short ? ' (gekürzt, Weltbank knapp)' : ''), money });
+    out.paid = money.length; out.sum = money.reduce((a, m) => a + m.amount, 0);
+    return out;
+  };
+
+  /* Prüfung des Geldkreislaufs: Spieler + Weltbank muss genau der erzeugten Geldmenge entsprechen */
+  C.moneyCheck = () => {
+    const s = C.state, players = C.players().reduce((a, p) => a + p.balance, 0);
+    const total = players + s.bank.balance;
+    return { players, bank: s.bank.balance, total, supply: s.bank.supply, ok: total === s.bank.supply };
+  };
+  /* Einnahmen und Ausgaben der Weltbank in einer Runde */
+  C.bankRound = (round) => {
+    const r = round == null ? C.state.round : round, out = { in: 0, out: 0, mint: 0, byType: {} };
+    for (const t of C.state.tx) {
+      if (t.round !== r) continue;
+      for (const m of t.money) {
+        if (m.to == null && m.from) { out.in += m.amount; out.byType[t.type] = (out.byType[t.type] || 0) + m.amount; }
+        if (m.from == null && m.to) { out.out += m.amount; out.byType[t.type] = (out.byType[t.type] || 0) - m.amount; }
+      }
+      out.mint += (t.mint || 0) - (t.burn || 0);
+    }
+    return out;
+  };
+  /* Auszahlung aus der Reserve an alle Spieler zu gleichen Teilen (Rest bleibt in der Bank) */
+  C.bankPayAll = (total, note, key) => C.mutate((s) => {
+    const ps = C.players(); if (!ps.length) fail('Keine Spieler.');
+    const t = int(total, 'Betrag');
+    const each = Math.floor(t / ps.length); if (each < 1) fail('Betrag zu klein für ' + ps.length + ' Spieler.');
+    return C.commit({ type: 'bankpay', key, title: 'Weltbank verteilt an alle (je ' + U.money(each) + ')', note, money: ps.map((p) => ({ from: null, to: p.id, amount: each })) });
+  });
+  /* Finanzspritze: neues Geld in die Reserve der Weltbank (muss in der Oberfläche bestätigt werden) */
+  C.bankMint = (amount, note, key) => C.book({ type: 'mint', key, title: 'Neues Geld für die Weltbank (Finanzspritze)', note, mint: int(amount, 'Betrag') });
+  C.setPlayerSalary = (pid, v) => C.mutate(() => { const p = C.player(pid); if (!p) fail('Spieler nicht gefunden.'); p.baseSalary = v === '' || v == null ? null : int(v, 'Grundgehalt', true); });
+
+  /* Gebrauchtwagen-Ankauf: Wert (enthält Seltenheit, Superkraft und Verbesserungen) × Zustand × Ankaufsfaktor */
+  C.TX_TYPES.buyback = 'Ankauf Händler';
+  C.buybackPrice = (car) => {
+    const pct = U.clamp(Number(C.state.settings.buybackPct) || 0, 0, 100);
+    const v = (car.price || 0) * (car.condition == null ? 100 : car.condition) / 100 * pct / 100;
+    return Math.max(0, Math.floor(v / 50) * 50);
+  };
+  C.sellToDealer = (carId, key) => C.mutate((s) => {
+    const car = C.car(carId); if (!car) fail('Fahrzeug nicht gefunden.');
+    if (!car.ownerId) fail('Das Auto gehört schon dem Händler.');
+    const price = C.buybackPrice(car);
+    if (price <= 0) fail('Der Händler bietet für dieses Auto nichts (Ankaufspreis 0 €).');
+    if (s.bank.balance < price) fail('Die Weltbank hat nicht genug Geld für den Ankauf (' + U.money(s.bank.balance) + ' vorhanden, ' + U.money(price) + ' nötig).');
+    const seller = car.ownerId;
+    const tx = C.commit({ type: 'buyback', key, title: 'Händler kauft ' + car.name, money: [{ from: null, to: seller, amount: price }], cars: [{ carId, from: seller, to: null }] });
+    fill(s, true);
+    return tx;
   });
 })(window.AV);

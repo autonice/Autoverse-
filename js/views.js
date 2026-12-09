@@ -9,7 +9,7 @@
     const st = C.stats(), s = C.state;
     const open = s.auctions.filter((a) => a.status === 'open');
     const q = [['scan', '📸', 'Auto scannen'], ['transfer', '💸', 'Überweisen'], ['dealer', '🏪', 'Autohändler'], ['shops', '🛍️', 'Shops'],
-      ['work', '💼', 'Arbeit'], ['trade', '🤝', 'Handel'], ['auctions', '🔨', 'Auktionen'], ['world', '🗺️', 'Weltkarte']];
+      ['work', '💼', 'Arbeit'], ['trade', '🤝', 'Handel'], ['auctions', '🔨', 'Auktionen'], ['bank', '🏦', 'Weltbank'], ['world', '🗺️', 'Weltkarte']];
     const pend = s.contracts.reduce((a, k) => a + k.pending.length, 0), act = s.contracts.filter((k) => k.status === 'active' && k.payType === 'round').length;
     return {
       title: 'AutoVerse',
@@ -20,8 +20,8 @@
         '<div class="stat"><div class="v">' + st.cars + '</div><div class="l">Autos</div></div>' +
         '<div class="stat"><div class="v">' + st.auctions + '</div><div class="l">Auktionen</div></div></div>' +
         '<div class="grid2" style="margin-top:10px">' +
-        '<div class="stat"><div class="v">' + U.money(st.money) + '</div><div class="l">Spielgeld gesamt</div></div>' +
-        '<div class="stat"><div class="v">' + st.islands + ' / ' + st.plots + '</div><div class="l">Inseln / Grundstücke</div></div></div>' +
+        '<button class="stat" data-go="bank" style="text-align:left"><div class="v">' + U.money(st.money) + '</div><div class="l">Geld aller Spieler</div></button>' +
+        '<button class="stat" data-go="bank" style="text-align:left"><div class="v">' + U.money(st.bank) + '</div><div class="l">🏦 Weltbank</div></button></div>' +
         (!s.setupDone && !st.players ? '<div class="card hl"><b>Neues Spiel einrichten</b><p class="muted small">Der Assistent legt Spieler an, verteilt Startgeld und Startautos fair und gibt den Rest dem Autohändler.</p><button class="btn pri block" data-go="setup">🎲 Einrichtung starten</button></div>' : '') +
         '<div class="card" style="margin-top:10px"><div class="row"><div class="grow"><div class="small muted">Spielrunde</div><b style="font-size:20px">Runde ' + s.round + '</b><div class="small muted">' + act + ' Rundengehälter' + (pend ? ' · <span class="neg">' + pend + ' offene Zahlungen</span>' : '') + '</div></div><button class="btn pri" data-act="nextRound">▶ Nächste Runde</button></div></div>' +
         '<div class="sec"><h2>Schnellzugriff</h2></div>' +
@@ -167,14 +167,18 @@
     const p = C.player(pid), key = U.uid('k');
     const s = UI.sheet('<h2>' + (kind === 'deposit' ? 'Geld hinzufügen' : 'Geld abziehen') + '</h2><p class="muted small">' + esc(p.name) + ' · aktuell ' + U.money(p.balance) + '</p>' +
       UI.amountField('amount', null, 'Betrag') +
+      (kind === 'deposit' ? '<p class="small muted" style="margin:0 0 8px">Kommt aus der Weltbank (Reserve: <b>' + U.money(C.state.bank.balance) + '</b>).</p><label class="switch"><span>Stattdessen neues Geld erzeugen (Finanzspritze)</span><input type="checkbox" name="mint"></label>' : '<p class="small muted" style="margin:0 0 8px">Das Geld geht an die Weltbank, es wird nicht gelöscht.</p>') +
       '<label class="f"><span>Grund (optional)</span><input class="in" name="note" maxlength="80" autocomplete="off"></label><div class="err"></div>' +
       '<button class="btn pri block" data-act="ok">' + (kind === 'deposit' ? 'Hinzufügen' : 'Abziehen') + '</button>', {
       acts: {
-        ok: (b) => UI.once(b, () => UI.tryForm(s.el, () => {
-          const fn = kind === 'deposit' ? C.deposit : C.withdraw;
-          const tx = fn(pid, U.$('[name=amount]', s.el).value, U.$('[name=note]', s.el).value.trim(), key);
+        ok: async (b) => {
+          const mint = kind === 'deposit' && U.$('[name=mint]', s.el).checked;
+          if (mint && !(await UI.confirm({ title: 'Neues Geld erzeugen?', text: 'Dadurch kommt zusätzliches Geld ins Spiel. Die Buchung wird im Verlauf als „Neues Geld“ markiert.', ok: 'Ja, erzeugen' }))) return;
+          UI.once(b, () => UI.tryForm(s.el, () => {
+          const tx = kind === 'deposit' ? C.deposit(pid, U.$('[name=amount]', s.el).value, U.$('[name=note]', s.el).value.trim(), key, mint) : C.withdraw(pid, U.$('[name=amount]', s.el).value, U.$('[name=note]', s.el).value.trim(), key);
           s.close(); UI.toast((kind === 'deposit' ? '+' : '−') + U.money(tx.money[0].amount), { action: 'Rückgängig', onAction: () => UI.run(() => C.reverse(tx.id), 'Storniert') });
-        }))
+        }));
+        }
       }
     });
   };
@@ -305,9 +309,18 @@
         (lock ? (lock.type === 'auction' ? '<button class="btn" data-go="auction-' + esc(lock.id) + '">🔨 Zur Auktion</button>' : '<button class="btn" data-act="editListing" data-id="' + esc(lock.id) + '">🏷️ Angebot</button>')
           : '<button class="btn" data-act="sellCar"' + (c.ownerId ? '' : ' disabled') + '>🏷️ Im Shop anbieten</button><button class="btn" data-act="auctionCar"' + (c.ownerId ? '' : ' disabled') + '>🔨 Versteigern</button>') +
         '<button class="btn" data-act="tradeCar"' + (c.ownerId && !lock ? '' : ' disabled') + '>🤝 Handeln</button><button class="btn" data-act="ownerCar"' + (lock ? ' disabled' : '') + '>👤 Besitzer ändern</button></div>' +
+        (c.ownerId && !lock ? '<button class="btn block" style="margin-top:10px" data-act="sellDealer">🏪 An Händler verkaufen · ' + U.money(C.buybackPrice(c)) + '</button>' : '') +
         '<div class="sec"><h2>Verlauf</h2></div><div class="list">' + c.log.slice(0, 30).map((l) => '<div class="item"><div class="mid"><div class="small">' + esc(l.text) + '</div><div class="s">' + esc(U.dateLong(l.ts)) + '</div></div></div>').join('') + '</div>' +
         '<button class="btn danger block" style="margin-top:18px" data-act="delCar">Fahrzeug löschen</button>',
       acts: {
+        sellDealer: async (b) => {
+          const car = C.car(id), price = C.buybackPrice(car), bank = C.state.bank.balance;
+          if (bank < price) return UI.toast('Die Weltbank hat nur ' + U.money(bank) + '. Ankauf nicht möglich.', { bad: true, ms: 5000 });
+          const ok = await UI.confirm({ title: car.name + ' an den Händler verkaufen?', html: '<div class="summary"><div class="line"><span>Fahrzeugwert</span><b>' + U.money(car.price) + '</b></div><div class="line"><span>Zustand</span><b>' + car.condition + ' %</b></div><div class="line"><span>Ankaufsfaktor</span><b>' + C.state.settings.buybackPct + ' %</b></div><div class="line"><span>' + esc(C.playerName(car.ownerId)) + ' erhält</span><b class="pos">' + U.money(price) + '</b></div></div><p class="small muted">Das Geld kommt aus der Weltbank. Das Auto geht an den Händler und kann wieder angeboten werden. Seltenheit, Superkraft und Verbesserungen stecken im Fahrzeugwert.</p>', ok: 'Verkaufen' });
+          if (!ok) return;
+          const tx = UI.run(() => C.sellToDealer(id, U.uid('k')));
+          if (tx) UI.toast('Verkauft für ' + U.money(price), { action: 'Rückgängig', onAction: () => UI.run(() => C.reverse(tx.id), 'Storniert') });
+        },
         workshop: () => workshopSheet(id),
         editCar: () => editCarSheet(id),
         sellCar: () => A.newListing(null, null, id),
@@ -698,7 +711,8 @@
     return {
       title: 'Einstellungen', parent: 'more',
       html:
-        '<div class="card"><h3>💶 Geld</h3><label class="f" style="margin-top:10px"><span>Standard-Startkapital für neue Spieler</span><input class="in" data-s="startCapital" inputmode="numeric" value="' + U.num(st.startCapital) + '"></label></div>' +
+        '<div class="card"><h3>💶 Geld</h3><label class="f" style="margin-top:10px"><span>Standard-Startkapital für neue Spieler</span><input class="in" data-s="startCapital" inputmode="numeric" value="' + U.num(st.startCapital) + '"></label><p class="small muted">Grundgehalt und Weltbank: unter Mehr → 🏦 Weltbank.</p></div>' +
+        '<div class="card"><h3>🏪 Gebrauchtwagen-Ankauf</h3><label class="f" style="margin-top:10px"><span>Händler zahlt … % vom Fahrzeugwert (mal Zustand)</span><input class="in" data-s="buybackPct" inputmode="numeric" value="' + st.buybackPct + '"></label></div>' +
         '<div class="card"><h3>💎 Seltenheiten</h3><p class="small muted">Wahrscheinlichkeit in % und Preisbereich in €. Die Summe muss nicht genau 100 sein – es wird anteilig gerechnet.</p>' +
         '<table class="rt"><tr><th>Stufe</th><th>%</th><th>Min €</th><th>Max €</th></tr>' + st.rarities.map((r, i) => '<tr><td><span class="dot" style="background:' + r.color + '"></span> ' + esc(r.name) + '</td><td><input data-r="' + i + '" data-f="prob" inputmode="decimal" value="' + r.prob + '"></td><td><input data-r="' + i + '" data-f="min" inputmode="numeric" value="' + U.num(r.min) + '"></td><td><input data-r="' + i + '" data-f="max" inputmode="numeric" value="' + U.num(r.max) + '"></td></tr>').join('') + '</table>' +
         '<p class="small" style="margin-bottom:0">Summe: <b class="' + (Math.abs(sum - 100) < 0.01 ? 'pos' : '') + '">' + sum + ' %</b></p></div>' +
@@ -745,10 +759,10 @@
   /* =================== Mehr =================== */
   V.more = () => ({
     title: 'Mehr',
-    html: '<div class="list">' + [['work', '💼', 'Arbeit & Verträge', 'Jobs, Gehälter, Spielrunden'], ['setup', '🎲', 'Einrichtungsassistent', 'Spieler, Startgeld und Startautos fair verteilen'], ['events', '🌋', 'Naturkatastrophen', 'Zufällige Weltereignisse'], ['rules', '📖', 'Regelbuch', C.state.rules.length + ' Regeln'], ['powers', '⚡', 'Superkräfte', C.state.powers.length + ' Kräfte'], ['lands', '🏝️', 'Inseln & Grundstücke', 'Besitz und Preise'], ['saves', '💾', 'Spielstände & Backup', 'Export, Import, Wiederherstellung'], ['settings', '⚙️', 'Einstellungen', 'Preise, Wahrscheinlichkeiten, Kosten']]
+    html: '<div class="list">' + [['bank', '🏦', 'Weltbank', 'Reserve, Grundgehalt, Geldkreislauf'], ['work', '💼', 'Arbeit & Verträge', 'Jobs, Gehälter, Spielrunden'], ['setup', '🎲', 'Einrichtungsassistent', 'Spieler, Startgeld und Startautos fair verteilen'], ['events', '🌋', 'Naturkatastrophen', 'Zufällige Weltereignisse'], ['rules', '📖', 'Regelbuch', C.state.rules.length + ' Regeln'], ['powers', '⚡', 'Superkräfte', C.state.powers.length + ' Kräfte'], ['lands', '🏝️', 'Inseln & Grundstücke', 'Besitz und Preise'], ['saves', '💾', 'Spielstände & Backup', 'Export, Import, Wiederherstellung'], ['settings', '⚙️', 'Einstellungen', 'Preise, Wahrscheinlichkeiten, Kosten']]
       .map(([k, e, t, s]) => '<button class="item" data-go="' + k + '"><span class="avatar">' + e + '</span><div class="mid"><div class="t">' + t + '</div><div class="s">' + esc(s) + '</div></div><span class="muted">›</span></button>').join('') + '</div>' +
       (UI.canFullscreen() ? '<button class="btn block" style="margin-top:12px" data-act="fullscreen">⛶ Vollbild umschalten</button>' : '') +
       '<div class="card small muted" style="margin-top:16px"><b>Zum Home-Bildschirm hinzufügen</b><br>iPhone (Safari): Teilen-Symbol → „Zum Home-Bildschirm“.<br>Android (Chrome): Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.<br></div>' +
-      '<p class="center small muted">AutoVerse V2.0 · World & Economy Update · alle Daten bleiben auf diesem Gerät</p>'
+      '<p class="center small muted">AutoVerse V2.1 · Banking Update · alle Daten bleiben auf diesem Gerät</p>'
   });
 })(window.AV);

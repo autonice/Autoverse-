@@ -265,10 +265,10 @@
   };
   A.nextRound = async () => {
     const s = C.state, due = s.contracts.filter((k) => k.status === 'active' && k.payType === 'round');
-    const ok = await UI.confirm({ title: 'Runde ' + s.round + ' beenden?', html: '<p class="muted">Danach beginnt Runde ' + (s.round + 1) + '.</p>' + (due.length ? '<div class="summary">' + due.map((k) => '<div class="line"><span>' + esc(C.playerName(k.employerId)) + ' → ' + esc(C.playerName(k.employeeId)) + '<br><span class="small muted">' + esc(k.title) + '</span></span><b>' + U.money(k.salary) + '</b></div>').join('') + '</div><p class="small muted">Reicht das Guthaben nicht, bleibt das Gehalt als offene Zahlung stehen.</p>' : '<p class="small muted">Es sind keine Rundengehälter fällig.</p>'), ok: 'Nächste Runde' });
+    const ok = await UI.confirm({ title: 'Runde ' + s.round + ' beenden?', html: '<p class="muted">Danach beginnt Runde ' + (s.round + 1) + '.</p>' + (due.length ? '<div class="summary">' + due.map((k) => '<div class="line"><span>' + esc(C.playerName(k.employerId)) + ' → ' + esc(C.playerName(k.employeeId)) + '<br><span class="small muted">' + esc(k.title) + '</span></span><b>' + U.money(k.salary) + '</b></div>').join('') + '</div><p class="small muted">Reicht das Guthaben nicht, bleibt das Gehalt als offene Zahlung stehen.</p>' : '<p class="small muted">Es sind keine Rundengehälter fällig.</p>') + (s.settings.baseSalaryOn ? (() => { const need = C.players().reduce((a, p) => a + C.salaryOf(p), 0); return '<p class="small">🏦 Grundgehalt aus der Weltbank: <b>' + U.money(need) + '</b> (Reserve ' + U.money(s.bank.balance) + ')' + (need > s.bank.balance ? ' <span class="neg">· reicht nicht, wird gleichmäßig gekürzt</span>' : '') + '</p>'; })() : '<p class="small muted">Grundgehalt ist ausgeschaltet.</p>'), ok: 'Nächste Runde' });
     if (!ok) return;
     const r = UI.run(() => C.nextRound());
-    if (r) UI.toast('Runde ' + (r.round + 1) + ' · ' + r.paid + ' Gehälter gezahlt' + (r.pending ? ', ' + r.pending + ' offen' : ''), { ms: 4000 });
+    if (r) UI.toast('Runde ' + (r.round + 1) + ' · ' + r.paid + ' Gehälter gezahlt' + (r.pending ? ', ' + r.pending + ' offen' : '') + (r.base && r.base.paid ? ' · Grundgehalt ' + U.money(r.base.sum) + (r.base.short ? ' (gekürzt)' : '') : r.base && !r.base.off ? ' · kein Grundgehalt (Weltbank leer)' : ''), { ms: 5000 });
   };
   A.newContract = (t) => UI.contractSheet(null, t && t.dataset.job ? { job: true } : { employerId: t && t.dataset.employer, employeeId: t && t.dataset.employee });
   A.contract = (t) => UI.contractDetail(t.dataset.id);
@@ -354,7 +354,7 @@
   V.setup = () => {
     const s = C.state;
     if (C.players().length) return { title: 'Einrichtung', parent: 'home', html: UI.empty('✅', 'Dieser Spielstand ist bereits eingerichtet. Der Assistent ist für neue Spielstände gedacht und verteilt bestehende Spiele nie neu.', '<button class="btn pri" data-go="home">Zur Zentrale</button>') };
-    const d = UI.setupDraft = UI.setupDraft && UI.setupDraft.saveId === s.id ? UI.setupDraft : { saveId: s.id, n: 2, names: [], capital: 10000, startCars: s.settings.startCars || 2, slots: s.settings.dealerSlots || 5, plan: null };
+    const d = UI.setupDraft = UI.setupDraft && UI.setupDraft.saveId === s.id ? UI.setupDraft : { saveId: s.id, n: 2, names: [], capital: 10000, bankStart: 100000, startCars: s.settings.startCars || 2, slots: s.settings.dealerSlots || 5, plan: null };
     while (d.names.length < d.n) d.names.push('');
     const pool = C.dealerStock();
     const need = d.n * d.startCars;
@@ -364,7 +364,7 @@
       title: 'Neues Spiel einrichten', parent: 'home',
       html: '<div class="card"><h3>1 · Spieler</h3><div class="row" style="margin:10px 0"><span class="grow">Anzahl</span><button class="btn sm" data-act="sn" data-d="-1">−</button><b style="min-width:30px;text-align:center;font-size:20px">' + d.n + '</b><button class="btn sm" data-act="sn" data-d="1">＋</button></div>' +
         d.names.slice(0, d.n).map((nm, i) => '<input class="in" data-name="' + i + '" placeholder="Name Spieler ' + (i + 1) + '" value="' + esc(nm) + '" maxlength="30" style="margin-bottom:8px">').join('') + '</div>' +
-        '<div class="card"><h3>2 · Geld und Autos</h3><div class="grid3" style="margin-top:10px"><label class="f"><span>Startkapital</span><input class="in" data-v="capital" inputmode="numeric" value="' + U.num(d.capital) + '"></label><label class="f"><span>Startautos</span><input class="in" data-v="startCars" type="number" min="0" max="10" value="' + d.startCars + '"></label><label class="f"><span>Händler zeigt</span><input class="in" data-v="slots" type="number" min="0" max="30" value="' + d.slots + '"></label></div></div>' +
+        '<div class="card"><h3>2 · Geld und Autos</h3><div class="grid3" style="margin-top:10px"><label class="f"><span>Startkapital</span><input class="in" data-v="capital" inputmode="numeric" value="' + U.num(d.capital) + '"></label><label class="f"><span>Startautos</span><input class="in" data-v="startCars" type="number" min="0" max="10" value="' + d.startCars + '"></label><label class="f"><span>Händler zeigt</span><input class="in" data-v="slots" type="number" min="0" max="30" value="' + d.slots + '"></label></div><label class="f"><span>🏦 Startgeld der Weltbank (für Grundgehalt und Ankäufe)</span><input class="in" data-v="bankStart" inputmode="numeric" value="' + U.num(d.bankStart) + '"></label></div>' +
         '<div class="card"><h3>3 · Echte Autos erfassen</h3><p class="small muted">Im Spielstand sind <b>' + pool.length + '</b> Autos. Für ' + d.n + ' × ' + d.startCars + ' Startautos braucht es ' + need + '.' + (pool.length < need ? ' <span class="neg">Es fehlen ' + (need - pool.length) + '.</span>' : ' Der Rest (' + (pool.length - need) + ') geht an den Händler.') + '</p>' +
         '<div class="stack"><button class="btn block" data-act="batch">🖼️ Mehrere Fotos auf einmal wählen</button><button class="btn block" data-act="batch" data-cam="1">📷 Ein Auto fotografieren</button><button class="btn ghost block" data-act="copyCars">Autos aus anderem Spielstand übernehmen</button></div></div>' +
         '<div class="card"><h3>4 · Faire Verteilung</h3>' + (d.startCars && pool.length ? d.plan.groups.map((g, i) => '<div class="row" style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)"><b style="width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(d.names[i] || 'Spieler ' + (i + 1)) + '</b><span class="grow small muted">' + (g.map((c) => esc(c.name)).join(', ') || '–') + '</span><b>' + U.money(sums[i]) + '</b></div>').join('') +
@@ -374,7 +374,7 @@
       mount: (el) => {
         U.$$('[data-name]', el).forEach((i) => i.addEventListener('input', () => { d.names[Number(i.dataset.name)] = i.value; }));
         U.$$('[data-v]', el).forEach((i) => i.addEventListener('change', () => {
-          const k = i.dataset.v, v = k === 'capital' ? U.parseAmount(i.value) : Math.round(Number(i.value));
+          const k = i.dataset.v, v = k === 'capital' || k === 'bankStart' ? U.parseAmount(i.value) : Math.round(Number(i.value));
           if (!Number.isFinite(v) || v < 0) return UI.toast('Ungültiger Wert', { bad: true });
           d[k] = v; if (k === 'startCars') d.plan = null; UI.render(true);
         }));
@@ -401,10 +401,67 @@
         },
         start: (b) => UI.once(b, () => UI.tryForm(U.$('main'), () => {
           const names = d.names.slice(0, d.n);
-          C.runSetup({ players: names, startCapital: d.capital, startCars: d.startCars, dealerSlots: d.slots, plan: d.startCars ? d.plan : null });
+          C.runSetup({ players: names, startCapital: d.capital, bankStart: d.bankStart, startCars: d.startCars, dealerSlots: d.slots, plan: d.startCars ? d.plan : null });
           UI.setupDraft = null; UI.toast('Viel Spaß!'); UI.go('home');
         })),
         skip: () => { C.mutate((st) => { st.setupDone = true; }); UI.go('home'); }
+      }
+    };
+  };
+  /* =================== Weltbank =================== */
+  V.bank = () => {
+    const s = C.state, st = s.settings, mc = C.moneyCheck(), rd = C.bankRound(), ps = C.players();
+    const btx = s.tx.filter((t) => t.mint || t.burn || t.money.some((m) => m.from == null || m.to == null));
+    const tab = UI.bankTab || 'over';
+    const typeRows = Object.entries(rd.byType).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).map(([k, v]) => '<div class="line"><span>' + esc(C.TX_TYPES[k] || k) + '</span><b class="' + (v >= 0 ? 'pos' : 'neg') + '">' + (v >= 0 ? '+' : '−') + U.money(Math.abs(v)) + '</b></div>').join('');
+    let body = '';
+    if (tab === 'over') body =
+      '<div class="sec"><h2>Geldkreislauf</h2></div><div class="card"><div class="summary">' +
+      '<div class="line"><span>Gesamtes Spielgeld</span><b>' + U.money(mc.total) + '</b></div>' +
+      '<div class="line"><span>Geld aller Spieler</span><b>' + U.money(mc.players) + '</b></div>' +
+      '<div class="line"><span>Reserve der Weltbank</span><b>' + U.money(mc.bank) + '</b></div></div>' +
+      '<p class="small ' + (mc.ok ? 'pos' : 'neg') + '" style="margin-bottom:0" data-check>' + (mc.ok ? '✓ Kreislauf stimmt: kein Geld verschwunden, kein Geld unbemerkt entstanden.' : '⚠️ Abweichung ' + U.money(Math.abs(mc.total - mc.supply)) + ' zur erzeugten Geldmenge (' + U.money(mc.supply) + ').') + '</p></div>' +
+      '<div class="sec"><h2>Geld pro Spieler</h2></div><div class="list">' + ps.map((p) => '<button class="item" data-go="player-' + esc(p.id) + '">' + UI.avatar(p) + '<div class="mid"><div class="t">' + esc(p.name) + '</div><div class="s">' + (mc.total ? Math.round(p.balance / mc.total * 100) : 0) + ' % des Spielgelds</div></div><div class="r">' + U.money(p.balance) + '</div></button>').join('') + '</div>' +
+      '<div class="sec"><h2>Runde ' + s.round + ': Weltbank</h2></div><div class="card"><div class="summary"><div class="line"><span>Einnahmen</span><b class="pos">+' + U.money(rd.in) + '</b></div><div class="line"><span>Ausgaben</span><b class="neg">−' + U.money(rd.out) + '</b></div>' + (rd.mint ? '<div class="line"><span>🆕 Neues Geld</span><b>' + U.money(rd.mint) + '</b></div>' : '') + '</div>' + (typeRows ? '<div class="summary" style="margin-top:8px">' + typeRows + '</div>' : '<p class="small muted" style="margin-bottom:0">In dieser Runde noch keine Bewegungen.</p>') + '</div>';
+    if (tab === 'salary') body =
+      '<div class="card" style="margin-top:12px"><label class="switch"><span>Grundgehalt pro Spielrunde</span><input type="checkbox" data-bs' + (st.baseSalaryOn ? ' checked' : '') + '></label>' +
+      '<label class="f"><span>Standard-Grundgehalt pro Spieler (€)</span><input class="in" data-bsv inputmode="numeric" value="' + U.num(st.baseSalary) + '"></label>' +
+      '<p class="small muted" style="margin-bottom:0">Wird bei „Nächste Spielrunde“ aus der Weltbank gezahlt, pro Runde nur einmal. Reicht die Reserve nicht, wird gleichmäßig gekürzt.</p></div>' +
+      '<div class="sec"><h2>Pro Spieler (leer = Standard)</h2></div><div class="list">' + ps.map((p) => '<div class="item">' + UI.avatar(p) + '<div class="mid"><div class="t">' + esc(p.name) + '</div><div class="s">bekommt ' + U.money(C.salaryOf(p)) + '</div></div><input class="in" style="width:110px" data-ps="' + esc(p.id) + '" inputmode="numeric" placeholder="' + U.num(st.baseSalary) + '" value="' + (p.baseSalary != null ? U.num(p.baseSalary) : '') + '"></div>').join('') + '</div>';
+    if (tab === 'tx') body = '<div class="sec"><h2>Buchungen der Weltbank</h2></div>' + (btx.length ? '<div class="list">' + btx.slice(0, 150).map((t) => UI.txLine(t)).join('') + '</div><p class="small muted">Antippen zeigt Details. Falsche Buchungen dort stornieren.</p>' : UI.empty('🏦', 'Noch keine Buchungen.'));
+    return {
+      title: 'Weltbank', parent: 'home',
+      html: '<div class="card hl"><div class="small muted">Reserve der Weltbank</div><div class="big-money" data-bank>' + U.money(s.bank.balance) + '</div><div class="small muted">Gehört keinem Spieler. Zahlungen an Händler, Werkstatt und neutrales Land fließen hierher.</div>' +
+        '<div class="btnrow" style="margin-top:12px"><button class="btn" data-act="bpay">💶 Auszahlen</button><button class="btn" data-act="bpayall">👥 An alle</button></div>' +
+        '<button class="btn ghost block" style="margin-top:8px" data-act="bmint">🆕 Finanzspritze (neues Geld)</button></div>' +
+        '<div class="seg">' + [['over', 'Übersicht'], ['salary', 'Grundgehalt'], ['tx', 'Verlauf']].map(([k, l]) => '<button data-act="btab" data-k="' + k + '" class="' + (tab === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' + body,
+      mount: (el) => {
+        const bs = U.$('[data-bs]', el); if (bs) bs.addEventListener('change', () => { C.updateSettings((x) => { x.baseSalaryOn = bs.checked; }); });
+        const bsv = U.$('[data-bsv]', el); if (bsv) bsv.addEventListener('change', () => { const v = U.parseAmount(bsv.value); if (!Number.isFinite(v) || v < 0) return UI.toast('Ungültiger Wert', { bad: true }); C.updateSettings((x) => { x.baseSalary = Math.round(v); }); UI.toast('Gespeichert'); });
+        U.$$('[data-ps]', el).forEach((i) => i.addEventListener('change', () => { const t = i.value.trim(); if (UI.run(() => C.setPlayerSalary(i.dataset.ps, t === '' ? null : U.parseAmount(t)))) UI.toast('Gespeichert'); }));
+      },
+      acts: {
+        btab: (t) => { UI.bankTab = t.dataset.k; UI.render(true); },
+        bpay: () => {
+          if (!ps.length) return UI.toast('Keine Spieler.', { bad: true });
+          const key = U.uid('k');
+          const sh = UI.sheet('<h2>Aus der Weltbank auszahlen</h2><p class="small muted">Reserve: ' + U.money(C.state.bank.balance) + '</p>' + UI.playerChips('to', null) + UI.amountField('amount', null, 'Betrag') + '<label class="f"><span>Grund (optional)</span><input class="in" name="note" maxlength="80"></label><div class="err"></div><button class="btn pri block" data-act="ok">Auszahlen</button>', {
+            acts: { ok: (b) => UI.once(b, () => UI.tryForm(sh.el, () => { const to = UI.pickVal(sh.el, 'to'); if (!to) throw new C.GameError('Bitte Empfänger wählen.'); C.deposit(to, U.$('[name=amount]', sh.el).value, U.$('[name=note]', sh.el).value.trim(), key, false); sh.close(); UI.toast('Ausgezahlt'); })) }
+          });
+        },
+        bpayall: () => {
+          if (!ps.length) return UI.toast('Keine Spieler.', { bad: true });
+          const key = U.uid('k');
+          const sh = UI.sheet('<h2>An alle verteilen</h2><p class="small muted">Der Betrag wird gleichmäßig auf ' + ps.length + ' Spieler aufgeteilt. Reserve: ' + U.money(C.state.bank.balance) + '</p>' + UI.amountField('amount', null, 'Gesamtbetrag') + '<div class="err"></div><button class="btn pri block" data-act="ok">Verteilen</button>', {
+            acts: { ok: (b) => UI.once(b, () => UI.tryForm(sh.el, () => { C.bankPayAll(U.parseAmount(U.$('[name=amount]', sh.el).value), '', key); sh.close(); UI.toast('Verteilt'); })) }
+          });
+        },
+        bmint: () => {
+          const key = U.uid('k');
+          const sh = UI.sheet('<h2>🆕 Finanzspritze</h2><p class="small">Erzeugt <b>neues Spielgeld</b> in der Weltbank. Dadurch wächst die gesamte Geldmenge. Die Buchung wird im Verlauf als „neues Geld“ markiert und kann storniert werden.</p>' + UI.amountField('amount', null, 'Betrag') + '<label class="f"><span>Grund (optional)</span><input class="in" name="note" maxlength="80"></label><label class="switch"><span>Ja, neues Geld erzeugen</span><input type="checkbox" name="sure"></label><div class="err"></div><button class="btn pri block" data-act="ok">Geld erzeugen</button>', {
+            acts: { ok: (b) => UI.once(b, () => UI.tryForm(sh.el, () => { if (!U.$('[name=sure]', sh.el).checked) throw new C.GameError('Bitte zuerst bestätigen, dass neues Geld entstehen soll.'); C.bankMint(U.$('[name=amount]', sh.el).value, U.$('[name=note]', sh.el).value.trim(), key); sh.close(); UI.toast('Neues Geld in der Weltbank'); })) }
+          });
+        }
       }
     };
   };

@@ -29,7 +29,7 @@
   UI.navCount = 0;
 
   const NAV = [['home', 'Zentrale'], ['players', 'Spieler'], ['cars', 'Garage'], ['market', 'Markt'], ['world', 'Welt'], ['more', 'Mehr']];
-  const NAV_OF = { player: 'players', car: 'cars', scan: 'cars', auction: 'market', scanmap: 'world', lands: 'world', events: 'more', rules: 'more', powers: 'more', saves: 'more', settings: 'more', work: 'home', setup: 'home', world3d: 'world' };
+  const NAV_OF = { player: 'players', car: 'cars', scan: 'cars', auction: 'market', scanmap: 'world', lands: 'world', events: 'more', rules: 'more', powers: 'more', saves: 'more', settings: 'more', work: 'home', setup: 'home', world3d: 'world', bank: 'home' };
 
   UI.render = (keepScroll) => {
     const { view, param } = UI.parseHash();
@@ -102,7 +102,7 @@
     tx.lands.forEach((l) => parts.push('🏝️ ' + l.name + ': ' + C.playerName(l.from) + ' → ' + C.playerName(l.to)));
     const amount = pid ? (delta === 0 ? '' : '<span class="' + (delta > 0 ? 'pos' : 'neg') + '">' + (delta > 0 ? '+' : '−') + U.money(Math.abs(delta)) + '</span>') : (total ? U.money(total) : '');
     return '<button class="item" data-act="txDetail" data-id="' + esc(tx.id) + '">' +
-      '<div class="mid"><div class="t">' + esc(tx.title || C.TX_TYPES[tx.type] || '') + (tx.reversedBy ? ' <span class="tag">storniert</span>' : '') + '</div>' +
+      '<div class="mid"><div class="t">' + esc(tx.title || C.TX_TYPES[tx.type] || '') + (tx.reversedBy ? ' <span class="tag">storniert</span>' : '') + (tx.mint ? ' <span class="tag" style="background:#f5b94233;color:#f5b942">🆕 neues Geld ' + U.money(tx.mint) + '</span>' : '') + (tx.burn ? ' <span class="tag">🔥 Geld entfernt ' + U.money(tx.burn) + '</span>' : '') + '</div>' +
       '<div class="s">' + esc(U.ago(tx.ts)) + (tx.note ? ' · „' + esc(tx.note) + '“' : '') + (parts.length ? ' · ' + esc(parts.join(' · ')) : '') + '</div></div>' +
       '<div class="r">' + amount + '</div></button>';
   };

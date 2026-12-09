@@ -3,7 +3,7 @@
   'use strict';
   const U = AV.U, D = AV.D, DB = AV.DB, G = AV.Grid;
   const C = {};
-  const SCHEMA = 3;
+  const SCHEMA = 4;
 
   class GameError extends Error {}
   C.GameError = GameError;
@@ -29,7 +29,10 @@
     inflation: true,         // Autopreise steigen mit dem Geld im Spiel
     cellCm: null,            // Maßstab: 1 Feld = x cm (leer = nur Felder anzeigen)
     dealerSlots: 5,          // Autos, die der Händler gleichzeitig anbietet
-    startCars: 2             // Startautos pro Spieler (Einrichtungsassistent)
+    startCars: 2,            // Startautos pro Spieler (Einrichtungsassistent)
+    baseSalaryOn: true,      // Grundgehalt der Weltbank pro Spielrunde
+    baseSalary: 1000,
+    buybackPct: 60           // Händler kauft Gebrauchtwagen für x % des Werts (mal Zustand)
   });
   C.emptyMap = () => ({ w: 0, h: 0, cells: '', heights: '', islands: [], plots: [], markers: [], lines: [], islandSeq: 0 });
 
@@ -43,6 +46,7 @@
     players: [], cars: [], powers: U.clone(D.POWERS),
     listings: [], auctions: [], tx: [], events: [], usedKeys: [],
     products: [], sales: [], contracts: [], dealer: { offer: [] }, round: 1, setupDone: false,
+    bank: { balance: 0, supply: 0, salaryRound: 0 },
     rules: D.DEFAULT_RULES.map(([cat, title, text]) => ({ id: U.uid('r'), cat, title, text })),
     map: C.emptyMap()
   });
@@ -78,6 +82,21 @@
     }
     // V2 Phase 2: Grundstücke sind Polygone (Rechtecke werden 4-Eck-Polygone, Fläche bleibt gleich)
     d.map.plots.forEach((p) => { if (!Array.isArray(p.pts) || p.pts.length < 3) p.pts = AV.Geo.rect(p.x || 0, p.y || 0, p.w || 1, p.h || 1); syncBox(p); });
+    // V2.1: Weltbank mit eigenem Konto. Bisher war die Bank unendlich: Startkapital und „Geld hinzugefügt“ entstanden neu,
+    // alles andere, was an die Bank ging, wird jetzt ihre Anfangsreserve (nie negativ). Spielerkonten bleiben unverändert.
+    if (!d.bank || typeof d.bank.balance !== 'number') {
+      const MINT = ['start', 'deposit'], byId = new Map(d.tx.map((t) => [t.id, t]));
+      let res = 0;
+      for (const t of d.tx) {
+        const orig = t.type === 'reversal' && t.reversalOf ? byId.get(t.reversalOf) : null;
+        if (MINT.includes(t.type) || (orig && MINT.includes(orig.type))) continue;
+        for (const m of t.money || []) { if (m.to == null && m.from) res += m.amount; if (m.from == null && m.to && t.type !== 'event') res -= m.amount; }
+      }
+      const players = d.players.filter((x) => !x.deleted).reduce((a, x) => a + (x.balance || 0), 0);
+      d.bank = { balance: Math.max(0, res), supply: 0, salaryRound: d.round || 1, migrated: Date.now() };
+      d.bank.supply = players + d.bank.balance;
+    }
+    if (!(d.bank.salaryRound >= 0)) d.bank.salaryRound = 0;
     d.schema = SCHEMA;
     d.id = d.id || U.uid('s');
     d.created = d.created || Date.now();
@@ -261,7 +280,7 @@
   C.rarity = (key) => C.state.settings.rarities.find((r) => r.key === key) || C.state.settings.rarities[0];
   C.rarityIndex = (key) => Math.max(0, C.state.settings.rarities.findIndex((r) => r.key === key));
   C.ownerName = (id) => (id ? C.playerName(id) : 'Autohändler');
-  C.playerName = (id) => { if (!id) return 'Bank'; const p = C.player(id); return p ? p.name + (p.deleted ? ' (gelöscht)' : '') : 'Unbekannt'; };
+  C.playerName = (id) => { if (!id) return 'Weltbank'; const p = C.player(id); return p ? p.name + (p.deleted ? ' (gelöscht)' : '') : 'Unbekannt'; };
 
   const intAmount = (v, label, allowZero) => {
     const n = typeof v === 'number' ? v : U.parseAmount(v);
@@ -281,16 +300,19 @@
     if (spec.key && s.usedKeys.includes(spec.key)) fail('Diese Buchung wurde bereits ausgeführt (Doppelbuchung verhindert).');
     const money = (spec.money || []).filter((m) => m.amount > 0);
     const cars = spec.cars || [], lands = spec.lands || [];
-    if (!money.length && !cars.length && !lands.length) fail('Es gibt nichts zu buchen.');
+    if (!money.length && !cars.length && !lands.length && !(spec.mint > 0) && !(spec.burn > 0)) fail('Es gibt nichts zu buchen.');
     const net = {};
+    const mint = spec.mint > 0 ? intAmount(spec.mint) : 0, burn = spec.burn > 0 ? intAmount(spec.burn) : 0;
+    let bankDelta = mint - burn;
     const checkPlayer = (id) => { if (id == null) return; const p = C.player(id); if (!p || p.deleted) fail('Spieler existiert nicht.'); };
     for (const m of money) {
       intAmount(m.amount);
       checkPlayer(m.from); checkPlayer(m.to);
       if (m.from === m.to) fail('Absender und Empfänger sind identisch.');
-      if (m.from) net[m.from] = (net[m.from] || 0) - m.amount;
-      if (m.to) net[m.to] = (net[m.to] || 0) + m.amount;
+      if (m.from) net[m.from] = (net[m.from] || 0) - m.amount; else bankDelta -= m.amount;
+      if (m.to) net[m.to] = (net[m.to] || 0) + m.amount; else bankDelta += m.amount;
     }
+    if (s.bank.balance + bankDelta < 0) fail('Die Weltbank hat nicht genug Geld (' + U.money(s.bank.balance) + ' vorhanden, ' + U.money(-bankDelta) + ' benötigt).');
     for (const [pid, delta] of Object.entries(net)) {
       const p = C.player(pid);
       if (p.balance + delta < 0) fail(p.name + ' hat nicht genug Guthaben (' + U.money(p.balance) + ' vorhanden, ' + U.money(-delta) + ' benötigt).');
@@ -311,6 +333,7 @@
       checkPlayer(l.to);
     }
     // Ausführen
+    s.bank.balance += bankDelta; s.bank.supply += mint - burn;
     for (const m of money) {
       if (m.from) C.player(m.from).balance -= m.amount;
       if (m.to) C.player(m.to).balance += m.amount;
@@ -327,7 +350,8 @@
       money: money.map((m) => ({ from: m.from || null, to: m.to || null, amount: m.amount })),
       cars: cars.map((c) => ({ carId: c.carId, name: C.car(c.carId).name, from: c.from || null, to: c.to || null })),
       lands: lands.map((l) => ({ kind: l.kind, id: l.id, name: C.landItem(l.kind, l.id).name, from: l.from || null, to: l.to || null })),
-      meta: spec.meta || null, reversalOf: spec.reversalOf || null, reversedBy: null
+      meta: spec.meta || null, reversalOf: spec.reversalOf || null, reversedBy: null,
+      round: s.round, mint: mint || undefined, burn: burn || undefined
     };
     s.tx.unshift(tx);
     if (spec.key) { s.usedKeys.push(spec.key); if (s.usedKeys.length > 500) s.usedKeys.splice(0, s.usedKeys.length - 500); }
@@ -338,7 +362,7 @@
   C.TX_TYPES = {
     transfer: 'Überweisung', deposit: 'Einzahlung', withdraw: 'Abbuchung', purchase: 'Ladenkauf', trade: 'Handel',
     auction: 'Auktion', workshop: 'Werkstatt', land: 'Grundstück', owner: 'Besitzerwechsel', event: 'Ereignis',
-    reversal: 'Storno', start: 'Startkapital', bankbuy: 'Kauf von der Bank'
+    reversal: 'Storno', start: 'Startkapital', bankbuy: 'Kauf von der Weltbank', basesalary: 'Grundgehalt', bankpay: 'Auszahlung Weltbank', mint: 'Neues Geld', buyback: 'Ankauf Händler', leave: 'Spieler gelöscht'
   };
 
   /* Storno: macht alle Teile einer Buchung nachvollziehbar rückgängig */
@@ -347,7 +371,7 @@
     const tx = s.tx.find((t) => t.id === txId); if (!tx) fail('Buchung nicht gefunden.');
     if (!C.canReverse(tx)) fail('Diese Buchung kann nicht storniert werden.');
     const r = C.commit({
-      type: 'reversal', key, reversalOf: tx.id,
+      type: 'reversal', key, reversalOf: tx.id, mint: tx.burn || 0, burn: tx.mint || 0,
       title: 'Storno: ' + (tx.title || C.TX_TYPES[tx.type] || ''),
       money: tx.money.map((m) => ({ from: m.to, to: m.from, amount: m.amount })),
       cars: tx.cars.map((c) => ({ carId: c.carId, from: c.to, to: c.from })),
@@ -366,7 +390,7 @@
     const cap = intAmount(startCapital == null || startCapital === '' ? s.settings.startCapital : startCapital, 'Startkapital', true);
     const p = { id: U.uid('p'), name, avatar: avatar || U.pick(D.AVATARS), color: color || D.PLAYER_COLORS[s.players.length % D.PLAYER_COLORS.length], photoId: photoId || null, balance: 0, startCapital: cap, created: Date.now(), deleted: false };
     s.players.push(p);
-    if (cap > 0) C.commit({ type: 'start', title: 'Startkapital', money: [{ from: null, to: p.id, amount: cap }] });
+    if (cap > 0) C.commit({ type: 'start', title: 'Startkapital', mint: cap, money: [{ from: null, to: p.id, amount: cap }] });
     return p;
   });
   C.updatePlayer = (id, patch) => C.mutate(() => {
@@ -381,6 +405,7 @@
   /* Löschen: Autos und Gebiete werden besitzerlos, Angebote und Auktionen beendet. Verlauf bleibt lesbar. */
   C.deletePlayer = (id) => C.mutate((s) => {
     const p = C.player(id); if (!p) fail('Spieler nicht gefunden.');
+    if (p.balance > 0) C.commit({ type: 'leave', title: 'Restguthaben von ' + p.name + ' an die Weltbank', money: [{ from: p.id, to: null, amount: p.balance }] });
     s.products = s.products.filter((l) => l.sellerId !== id);
     s.contracts.forEach((k) => { if ((k.employerId === id || k.employeeId === id) && (k.status === 'active' || k.status === 'open')) { k.status = 'ended'; k.history.unshift({ ts: Date.now(), text: 'Beendet, weil ' + p.name + ' gelöscht wurde' }); } });
     s.auctions.forEach((a) => { if (a.status === 'open' && a.sellerId === id) { a.status = 'cancelled'; a.endedAt = Date.now(); } });
@@ -403,8 +428,9 @@
     if (!from || !to) fail('Bitte Absender und Empfänger wählen.');
     return C.book({ type: 'transfer', key, title: 'Überweisung', note, money: [{ from, to, amount }] });
   };
-  C.deposit = (pid, amount, note, key) => C.book({ type: 'deposit', key, title: 'Geld hinzugefügt', note, money: [{ from: null, to: pid, amount: intAmount(amount) }] });
-  C.withdraw = (pid, amount, note, key) => C.book({ type: 'withdraw', key, title: 'Geld abgezogen', note, money: [{ from: pid, to: null, amount: intAmount(amount) }] });
+  /* Geld hinzufügen: normal aus der Reserve der Weltbank. Nur mit mint=true entsteht neues Geld (wird gekennzeichnet). */
+  C.deposit = (pid, amount, note, key, mint) => { const a = intAmount(amount); return C.book({ type: mint ? 'mint' : 'bankpay', key, title: mint ? 'Neues Geld (Finanzspritze)' : 'Auszahlung der Weltbank', note, mint: mint ? a : 0, money: [{ from: null, to: pid, amount: a }] }); };
+  C.withdraw = (pid, amount, note, key) => C.book({ type: 'withdraw', key, title: 'Geld abgezogen (an Weltbank)', note, money: [{ from: pid, to: null, amount: intAmount(amount) }] });
 
   /* ---------- Fahrzeuge ---------- */
   C.generateName = () => {
@@ -874,8 +900,14 @@
         applied.push(C.describeEffect(e));
       } else if (e.kind === 'money') {
         const p = C.player(e.playerId); if (!p || p.deleted) continue;
-        if (e.amount >= 0) money.push({ from: null, to: p.id, amount: e.amount });
-        else {
+        if (e.amount >= 0) {
+          // Auszahlungen kommen aus der Weltbank, höchstens so viel, wie sie hat
+          const avail = s.bank.balance + money.reduce((a, m) => a + (m.to == null ? m.amount : 0) - (m.from == null ? m.amount : 0), 0);
+          const amt = Math.max(0, Math.min(e.amount, avail));
+          if (amt > 0) money.push({ from: null, to: p.id, amount: amt });
+          applied.push(p.name + ' erhält ' + U.money(amt) + (amt < e.amount ? ' (Weltbank hatte nicht mehr)' : ''));
+          continue;
+        } else {
           const amt = Math.min(-e.amount, Math.max(0, p.balance + money.filter((m) => m.to === p.id).reduce((a, m) => a + m.amount, 0) - money.filter((m) => m.from === p.id).reduce((a, m) => a + m.amount, 0)));
           if (amt > 0) money.push({ from: p.id, to: null, amount: amt });
           applied.push(p.name + ' verliert ' + U.money(amt) + (amt < -e.amount ? ' (mehr Guthaben war nicht da)' : ''));
@@ -908,7 +940,7 @@
   C.stats = () => {
     const s = C.state, ps = C.players();
     return {
-      players: ps.length, cars: s.cars.length, money: ps.reduce((a, p) => a + p.balance, 0),
+      players: ps.length, cars: s.cars.length, money: ps.reduce((a, p) => a + p.balance, 0), bank: s.bank.balance,
       islands: s.map.islands.filter((i) => !i.lost).length, plots: s.map.plots.length,
       auctions: s.auctions.filter((a) => a.status === 'open').length
     };
