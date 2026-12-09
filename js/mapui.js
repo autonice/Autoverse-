@@ -544,12 +544,13 @@
         }
       }
     };
-    const ready = sc.land.length > 0 || sc.auto;
+    const ready = sc.land.length > 0 || sc.auto || !!sc.ai;
     const sw = (arr, kind) => arr.map((s, i) => '<button class="swatch" style="background:rgb(' + s.rgb.join(',') + ');color:#fff;font-weight:800;font-size:12px;text-shadow:0 1px 2px #000" data-act="rmSample" data-k="' + kind + '" data-i="' + i + '" aria-label="Farbe entfernen">' + (kind === 'hs' ? s.level : '') + '</button>').join('');
     return {
       title: 'Spielfläche scannen', parent: 'world',
       html: '<div class="seg" style="margin-bottom:10px">' + [['land', '👆 Land'], ['water', '👆 Wasser'], ['bland', '🖌️ Land'], ['bwater', '🖌️ Wasser'], ['height', '⛰️ Höhe']].map(([k, l]) => '<button data-act="smode" data-k="' + k + '" class="' + (sc.mode === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
-        (sc.auto ? '<div class="card hl" style="margin-bottom:10px;padding:10px 12px"><b>✨ Automatisch erkannt</b><div class="small muted">Die Fläche in der Bildmitte (Teppich) ist Land, alles andere Wasser. Falsche Stellen mit dem 🖌️-Pinsel übermalen. Für Höhen unter „⛰️ Höhe“ Farben antippen. Antippen unter „👆 Land/Wasser“ schaltet auf die alte Farberkennung um.</div><div class="row" style="margin-top:8px;gap:6px"><button class="btn sm" data-act="sauto">🔄 Neu erkennen</button>' + (sc.hs.length ? '<button class="btn sm ghost" data-act="snoh">Ohne Höhen</button>' : '') + '</div></div>' : '') +
+        (sc.ai ? '<div class="card hl" style="margin-bottom:10px;padding:10px 12px"><b>🤖 KI-Erkennung</b><div class="small muted">' + (sc.ai.found.length ? sc.ai.found.slice(0, 8).map(([l, f]) => esc(l.split(/[,;]/)[0]) + ' → ' + KI_NAMES[f.cat] + ' (' + Math.round(f.share * 100) + ' %)').join(' · ') : 'Nichts erkannt.') + '</div><div class="small muted" style="margin-top:4px">Falsche Stellen mit dem 🖌️-Pinsel übermalen.</div><div class="row" style="margin-top:8px;gap:6px"><button class="btn sm" data-act="sauto">✨ Ohne KI erkennen</button></div></div>' : '') +
+        (sc.auto ? '<div class="card hl" style="margin-bottom:10px;padding:10px 12px"><b>✨ Automatisch erkannt</b><div class="small muted">Bildmitte (Teppich) = Land, Rest = Wasser. Fehler mit dem 🖌️-Pinsel übermalen. 🤖 KI erkennt zusätzlich Kissen, Tisch, Sofa als Höhen (kostenlos, nur auf dem Handy, einmalig ca. 25 MB).</div><div class="row" style="margin-top:8px;gap:6px"><button class="btn sm" data-act="sauto">🔄 Neu erkennen</button><button class="btn sm pri" data-act="ski">🤖 KI-Erkennung</button>' + (sc.hs.length ? '<button class="btn sm ghost" data-act="snoh">Ohne Höhen</button>' : '') + '</div></div>' : '') +
         '<p class="small" style="margin:0 0 8px;color:#cfd3f5" data-hint></p>' +
         '<div class="scanstage"><canvas></canvas></div>' +
         '<div class="row" style="margin:10px 0"><span class="small muted">Land:</span><div class="row wrap" style="gap:6px">' + (sw(sc.land, 'land') || '<span class="small muted">–</span>') + '</div><span class="small muted" style="margin-left:8px">Wasser:</span><div class="row wrap" style="gap:6px">' + (sw(sc.water, 'water') || '<span class="small muted">–</span>') + '</div></div>' +
@@ -577,14 +578,68 @@
         },
         sauto: () => { if (autoDetect()) { sc.strokes = []; UI.toast('Automatisch neu erkannt'); } else UI.toast('Keine klaren Farbgruppen gefunden – bitte antippen', { bad: true }); UI.render(true); },
         snoh: () => { sc.hs = []; UI.render(true); },
+        ski: async (b) => {
+          b.disabled = true;
+          try { await runKi(); UI.toast('KI fertig (' + Math.round(sc.ai.ms / 100) / 10 + ' s)'); }
+          catch (e) { console.warn(e); UI.toast('KI konnte nicht geladen werden. Internet nötig – die normale Erkennung bleibt aktiv.', { bad: true, ms: 6000 }); }
+          UI.render(true);
+        },
         snew: () => { resetScan(); UI.render(); },
         sok: () => accept()
       }
     };
   };
+  /* ---- Optionale KI-Erkennung: kleines Segmentierungsmodell, läuft nur im Browser des Handys ----
+     Wird erst beim Antippen geladen (einmalig ca. 25 MB, danach aus dem Browser-Speicher). Das Foto verlässt das Gerät nicht. */
+  const KI_LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+  const KI_MODEL = 'Xenova/segformer-b0-finetuned-ade-512-512';
+  // Kategorie: 0 Wasser, 1 Land, 2 Hügel, 3 Plateau, 4 Gebirge
+  const KI_CLASSES = [[4, ['sofa', 'couch', 'bed', 'armchair', 'ottoman']], [3, ['table', 'box', 'desk', 'bench', 'chest', 'book', 'stool', 'shelf', 'counter']], [2, ['cushion', 'pillow', 'blanket', 'cover', 'towel', 'quilt']], [1, ['rug', 'carpet', 'mat']]];
+  const KI_NAMES = ['Wasser', 'Land', 'Hügel', 'Plateau', 'Gebirge'], KI_LEVEL = [0, 0, 3, 4, 6];
+  const kiCat = (label) => { const l = String(label || '').toLowerCase(); for (const [c, words] of KI_CLASSES) if (words.some((w) => l.includes(w))) return c; return 0; };
+  let kiPipe = null;
+  AV.kiSegment = AV.kiSegment || (async (canvas, progress) => {
+    if (!kiPipe) {
+      const T = await import(KI_LIB);
+      T.env.allowLocalModels = false;
+      kiPipe = await T.pipeline('image-segmentation', KI_MODEL, { progress_callback: (e) => { if (e && e.status === 'progress' && e.total) progress(Math.round(e.loaded / e.total * 100), e.file); } });
+    }
+    return kiPipe(canvas);
+  });
+  async function runKi() {
+    const t0 = Date.now();
+    UI.toast('KI wird geladen … (beim ersten Mal ca. 25 MB)', { ms: 120000 });
+    let last = 0;
+    const segs = await AV.kiSegment(sc.img, (pct, file) => { if (Date.now() - last > 400) { last = Date.now(); UI.toast('KI wird geladen: ' + pct + ' %' + (file ? ' (' + String(file).split('/').pop() + ')' : ''), { ms: 120000 }); } });
+    const W = sc.iw, H = sc.ih, map = new Uint8Array(W * H), found = new Map();
+    for (const sg of segs || []) {
+      const m = sg.mask, c = kiCat(sg.label); if (!m) continue;
+      let n = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const mx = Math.min(m.width - 1, Math.floor(x * m.width / W)), my = Math.min(m.height - 1, Math.floor(y * m.height / H));
+        if (m.data[(my * m.width + mx) * (m.channels || 1)] > 127) { map[y * W + x] = c; n++; }
+      }
+      if (n) found.set(sg.label, { cat: c, share: n / (W * H) });
+    }
+    sc.ai = { map, w: W, h: H, found: Array.from(found.entries()).sort((a, b) => b[1].share - a[1].share), ms: Date.now() - t0 };
+    sc.auto = false; sc.land = []; sc.water = []; sc.strokes = []; sc.mode = 'bland';
+  }
+  function kiGrid(gw, gh) {
+    const a = sc.ai, cells = new Uint8Array(gw * gh), hs = new Uint8Array(gw * gh);
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+      const x0 = Math.floor(x * a.w / gw), x1 = Math.max(x0 + 1, Math.floor((x + 1) * a.w / gw)), y0 = Math.floor(y * a.h / gh), y1 = Math.max(y0 + 1, Math.floor((y + 1) * a.h / gh));
+      const cnt = [0, 0, 0, 0, 0]; for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) cnt[a.map[yy * a.w + xx]]++;
+      const landN = cnt[1] + cnt[2] + cnt[3] + cnt[4], tot = landN + cnt[0];
+      if (landN * 2 >= tot) { cells[y * gw + x] = 1; let best = 1; for (let c = 2; c <= 4; c++) if (cnt[c] > cnt[best]) best = c; hs[y * gw + x] = cnt[best] * 3 >= landN ? KI_LEVEL[best] : 0; }
+    }
+    G.cleanup(cells, gw, gh, sc.minSize);
+    for (let i = 0; i < hs.length; i++) if (!cells[i]) hs[i] = 0;
+    return { cells, hs };
+  }
+
   /* Automatik: Farbgruppen bilden, Wasser/Land und Höhen vorschlagen */
   function autoDetect() {
-    sc.land = []; sc.water = []; sc.auto = true; sc.mode = 'bland';
+    sc.land = []; sc.water = []; sc.auto = true; sc.ai = null; sc.mode = 'bland';
     return true;
   }
   function hint() {
@@ -604,11 +659,12 @@
       const aspect = sc.iw / sc.ih;
       sc.gw = aspect >= 1 ? sc.detail : Math.max(10, Math.round(sc.detail * aspect));
       sc.gh = aspect >= 1 ? Math.max(10, Math.round(sc.detail / aspect)) : sc.detail;
-      if (!sc.land.length && !sc.auto) { sc.cells = null; sc.islands = 0; }
+      if (!sc.land.length && !sc.auto && !sc.ai) { sc.cells = null; sc.islands = 0; }
       else {
-        sc.cells = sc.auto ? ((c) => { G.applyStrokes(c, sc.gw, sc.gh, sc.strokes); return c; })(G.autoMap(sc.rgba, sc.iw, sc.ih, sc.gw, sc.gh, sc.minSize)) : G.classify(sc.rgba, sc.iw, sc.ih, { landSamples: sc.land.map((s) => s.lab), waterSamples: sc.water.map((s) => s.lab), threshold: sc.threshold, gridW: sc.gw, gridH: sc.gh, minSize: sc.minSize, strokes: sc.strokes });
+        const kg = sc.ai ? kiGrid(sc.gw, sc.gh) : null;
+        sc.cells = kg ? ((c) => { G.applyStrokes(c, sc.gw, sc.gh, sc.strokes); return c; })(kg.cells) : sc.auto ? ((c) => { G.applyStrokes(c, sc.gw, sc.gh, sc.strokes); return c; })(G.autoMap(sc.rgba, sc.iw, sc.ih, sc.gw, sc.gh, sc.minSize)) : G.classify(sc.rgba, sc.iw, sc.ih, { landSamples: sc.land.map((s) => s.lab), waterSamples: sc.water.map((s) => s.lab), threshold: sc.threshold, gridW: sc.gw, gridH: sc.gh, minSize: sc.minSize, strokes: sc.strokes });
         sc.islands = G.label(sc.cells, sc.gw, sc.gh).comps.filter((c) => c.size >= G.MIN_ISLAND).length;
-        sc.heights = sc.hs.length ? G.heightsFromPhoto(sc.rgba, sc.iw, sc.ih, sc.gw, sc.gh, sc.cells, sc.hs, sc.threshold) : null;
+        sc.heights = sc.hs.length ? G.heightsFromPhoto(sc.rgba, sc.iw, sc.ih, sc.gw, sc.gh, sc.cells, sc.hs, sc.threshold) : kg ? kg.hs.map((v, i) => (sc.cells[i] ? v : 0)) : null;
       }
       overlay = null;
       const res = U.$('[data-res]');
@@ -652,7 +708,7 @@
           });
           return;
         }
-        if (sc.auto) { sc.auto = false; sc.strokes = []; UI.toast('Manuelle Erkennung: Farben antippen'); }
+        if (sc.auto || sc.ai) { sc.auto = false; sc.ai = null; sc.strokes = []; UI.toast('Manuelle Erkennung: Farben antippen'); }
         sc[sc.mode].push({ rgb, lab: G.toLab(rgb[0], rgb[1], rgb[2]) });
         if (sc.mode === 'land' && sc.land.length === 1 && !sc.water.length) UI.toast('Gut! Jetzt „👆 Wasser“ wählen und den Boden antippen.');
         UI.render(true); return;
