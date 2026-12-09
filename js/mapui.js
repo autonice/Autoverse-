@@ -110,7 +110,7 @@
     const old = JSON.parse(snap);
     C.mutate((s) => {
       // Besitz, Preise und Namen bleiben wie aktuell gebucht – Rückgängig betrifft nur die Zeichnung
-      const keep = (arr, cur) => arr.forEach((it) => { const c = cur.find((x) => x.id === it.id); if (c) { it.ownerId = c.ownerId; it.price = c.price; it.forSale = c.forSale; it.name = c.name; it.named = c.named; } });
+      const keep = (arr, cur) => arr.forEach((it) => { const c = cur.find((x) => x.id === it.id); if (c) { it.ownerId = c.ownerId; it.price = c.price; it.name = c.name; it.named = c.named; } });
       keep(old.islands, s.map.islands); keep(old.plots, s.map.plots);
       // Gebiete mit Besitzer, die es im alten Stand nicht gab, nicht verlieren
       s.map.plots.forEach((p) => { if (p.ownerId && !old.plots.some((x) => x.id === p.id)) old.plots.push(p); });
@@ -184,7 +184,7 @@
         const x = ed.ox + p.x * s, y = ed.oy + p.y * s, w = p.w * s, h = p.h * s;
         ctx.fillStyle = o ? o.color + '66' : 'rgba(255,255,255,.12)'; ctx.fillRect(x, y, w, h);
         ctx.setLineDash([6, 4]); ctx.strokeStyle = o ? o.color : 'rgba(255,255,255,.8)'; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
-        if (w > 50 && h > 16) { ctx.font = '600 11px system-ui'; ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(p.name + (p.forSale ? ' 🏷️' : ''), x + 4, y + 3, w - 8); }
+        if (w > 50 && h > 16) { ctx.font = '600 11px system-ui'; ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(p.name + (C.landOnSale('plot', p.id) ? ' 🏷️' : ''), x + 4, y + 3, w - 8); }
       });
       // Straßen und Brücken
       mm.lines.concat(ed.liveLine ? [ed.liveLine] : []).forEach((l) => {
@@ -205,7 +205,7 @@
         if (i.lost) return;
         const sx = ed.ox + (i.ax + 0.5) * s, sy = ed.oy + (i.ay + 0.5) * s;
         const o = i.ownerId ? C.player(i.ownerId) : null;
-        const label = i.name + (o ? ' · ' + o.name : '') + (i.forSale ? ' 🏷️' : '');
+        const label = i.name + (o ? ' · ' + o.name : '') + (C.landOnSale('island', i.id) ? ' 🏷️' : '');
         ctx.font = '700 13px system-ui';
         const tw = ctx.measureText(label).width;
         ctx.fillStyle = 'rgba(10,12,25,.72)'; roundRect(ctx, sx - tw / 2 - 7, sy - 11, tw + 14, 22, 11); ctx.fill();

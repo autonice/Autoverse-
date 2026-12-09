@@ -29,7 +29,7 @@
   UI.navCount = 0;
 
   const NAV = [['home', 'Zentrale'], ['players', 'Spieler'], ['cars', 'Garage'], ['market', 'Markt'], ['world', 'Welt'], ['more', 'Mehr']];
-  const NAV_OF = { player: 'players', car: 'cars', scan: 'cars', auction: 'market', scanmap: 'world', lands: 'world', events: 'more', rules: 'more', powers: 'more', saves: 'more', settings: 'more' };
+  const NAV_OF = { player: 'players', car: 'cars', scan: 'cars', auction: 'market', scanmap: 'world', lands: 'world', events: 'more', rules: 'more', powers: 'more', saves: 'more', settings: 'more', work: 'home', setup: 'home' };
 
   UI.render = (keepScroll) => {
     const { view, param } = UI.parseHash();
@@ -78,7 +78,7 @@
       '<div class="ph">' + (c.photoId ? '<img data-photo="' + esc(c.photoId) + '" alt="">' : '🚗') +
       '<span class="rb">' + UI.rarityBadge(c.rarity) + '</span>' +
       '<span class="pw" title="' + esc(pw ? pw.name : '') + '">' + esc(pw ? pw.icon : '❔') + '</span>' +
-      (lock ? '<span class="lock badge">' + (lock.type === 'auction' ? '🔨 Auktion' : '🏷️ Im Laden') + '</span>' : '') +
+      (lock ? '<span class="lock badge">' + (lock.type === 'auction' ? '🔨 Auktion' : '🏷️ Im Shop') + '</span>' : '') +
       '<span class="raritybar" style="background:' + r.color + '"></span></div>' +
       '<div class="b"><div class="n">' + esc(c.name) + '</div>' +
       '<div class="m"><span>' + esc(C.playerName(c.ownerId)) + '</span><b>' + U.money(c.price) + '</b></div>' +
@@ -271,7 +271,7 @@
   UI.acts.back = () => UI.back();
   UI.acts.switchPlayer = () => {
     const ap = UI.activePlayer();
-    const s = UI.sheet('<h2>Aktiver Spieler</h2><p class="muted small">Der aktive Spieler wird bei Käufen, Geboten und im Laden vorausgewählt.</p>' +
+    const s = UI.sheet('<h2>Aktiver Spieler</h2><p class="muted small">Der aktive Spieler wird bei Käufen, Geboten und in Shops vorausgewählt.</p>' +
       C.players().map((p) => '<button class="item" data-act="pick" data-id="' + esc(p.id) + '">' + UI.avatar(p) + '<div class="mid"><div class="t">' + esc(p.name) + '</div><div class="s">' + U.money(p.balance) + '</div></div>' + (ap && ap.id === p.id ? '<span class="badge">aktiv</span>' : '') + '</button>').join('') +
       '<div class="btnrow" style="margin-top:8px"><button class="btn" data-act="profile">Profil öffnen</button><button class="btn ghost" data-act="close">Schließen</button></div>', {
       acts: {

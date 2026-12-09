@@ -3,7 +3,7 @@
   'use strict';
   const U = AV.U, D = AV.D, DB = AV.DB, G = AV.Grid;
   const C = {};
-  const SCHEMA = 1;
+  const SCHEMA = 2;
 
   class GameError extends Error {}
   C.GameError = GameError;
@@ -26,7 +26,9 @@
     eventsEnabled: true,
     eventToggles: Object.fromEntries(D.EVENTS.map((e) => [e.key, true])),
     eventScale: 100,         // Stärke der vorgeschlagenen Auswirkungen in %
-    inflation: true          // Autopreise steigen mit dem Geld im Spiel
+    inflation: true,         // Autopreise steigen mit dem Geld im Spiel
+    dealerSlots: 5,          // Autos, die der Händler gleichzeitig anbietet
+    startCars: 2             // Startautos pro Spieler (Einrichtungsassistent)
   });
   C.emptyMap = () => ({ w: 0, h: 0, cells: '', islands: [], plots: [], markers: [], lines: [], islandSeq: 0 });
 
@@ -39,6 +41,7 @@
     settings: C.defaultSettings(),
     players: [], cars: [], powers: U.clone(D.POWERS),
     listings: [], auctions: [], tx: [], events: [], usedKeys: [],
+    products: [], sales: [], contracts: [], dealer: { offer: [] }, round: 1, setupDone: false,
     rules: D.DEFAULT_RULES.map(([cat, title, text]) => ({ id: U.uid('r'), cat, title, text })),
     map: C.emptyMap()
   });
@@ -47,7 +50,10 @@
   C.normalize = (d) => {
     if (!d || typeof d !== 'object') fail('Ungültiger Spielstand.');
     const def = C.newGameData(d.name);
-    for (const k of ['players', 'cars', 'powers', 'listings', 'auctions', 'tx', 'events', 'rules', 'usedKeys']) if (!Array.isArray(d[k])) d[k] = def[k];
+    const oldSchema = d.schema || 1;
+    for (const k of ['players', 'cars', 'powers', 'listings', 'auctions', 'tx', 'events', 'rules', 'usedKeys', 'products', 'sales', 'contracts']) if (!Array.isArray(d[k])) d[k] = def[k];
+    if (!d.dealer || !Array.isArray(d.dealer.offer)) d.dealer = { offer: [] };
+    if (!(d.round >= 1)) d.round = 1;
     d.settings = Object.assign(C.defaultSettings(), d.settings || {});
     d.settings.eventToggles = Object.assign(C.defaultSettings().eventToggles, d.settings.eventToggles || {});
     d.settings.upgradeCost = Object.assign(C.defaultSettings().upgradeCost, d.settings.upgradeCost || {});
@@ -56,6 +62,19 @@
     d.map = Object.assign(C.emptyMap(), d.map || {});
     for (const k of ['islands', 'plots', 'markers', 'lines']) if (!Array.isArray(d.map[k])) d.map[k] = [];
     d.cars.forEach((c) => { c.abilities = c.abilities || []; c.log = c.log || []; c.armor = c.armor || 0; c.speed = c.speed || 0; if (c.condition == null) c.condition = 100; });
+    if (oldSchema < 2) {
+      // V1 -> V2: Laden-Angebote werden Shop-Produkte, Gebiete "zu verkaufen" ebenso. Nichts wird gelöscht.
+      d.setupDone = true;
+      d.listings.forEach((l) => {
+        const car = d.cars.find((c) => c.id === l.carId); if (!car || car.ownerId !== l.sellerId) return;
+        d.products.push({ id: U.uid('pr'), sellerId: l.sellerId, kind: 'car', ref: { carId: car.id }, name: car.name, photoId: car.photoId || null, price: l.price, qty: 1, desc: '', category: 'Autos', discount: 0, active: true, created: l.created || Date.now() });
+      });
+      d.listings = [];
+      [['island', d.map.islands], ['plot', d.map.plots]].forEach(([kind, arr]) => arr.forEach((it) => {
+        if (it.forSale && it.ownerId) d.products.push({ id: U.uid('pr'), sellerId: it.ownerId, kind: 'land', ref: { kind, id: it.id }, name: it.name, photoId: null, price: it.price != null ? it.price : 0, qty: 1, desc: '', category: kind === 'island' ? 'Inseln' : 'Grundstücke', discount: 0, active: true, created: Date.now(), autoPrice: it.price == null });
+        delete it.forSale;
+      }));
+    }
     d.schema = SCHEMA;
     d.id = d.id || U.uid('s');
     d.created = d.created || Date.now();
@@ -238,6 +257,7 @@
   C.power = (id) => C.state.powers.find((p) => p.id === id);
   C.rarity = (key) => C.state.settings.rarities.find((r) => r.key === key) || C.state.settings.rarities[0];
   C.rarityIndex = (key) => Math.max(0, C.state.settings.rarities.findIndex((r) => r.key === key));
+  C.ownerName = (id) => (id ? C.playerName(id) : 'Autohändler');
   C.playerName = (id) => { if (!id) return 'Bank'; const p = C.player(id); return p ? p.name + (p.deleted ? ' (gelöscht)' : '') : 'Unbekannt'; };
 
   const intAmount = (v, label, allowZero) => {
@@ -294,10 +314,11 @@
     }
     for (const c of cars) {
       const car = C.car(c.carId); car.ownerId = c.to || null;
-      s.listings = s.listings.filter((l) => l.carId !== car.id);
+      s.products = s.products.filter((p) => !(p.kind === 'car' && p.ref.carId === car.id));
+      s.dealer.offer = s.dealer.offer.filter((id) => id !== car.id);
       car.log.unshift({ ts: Date.now(), text: 'Besitzer: ' + C.playerName(c.from) + ' → ' + C.playerName(c.to) });
     }
-    for (const l of lands) { const item = C.landItem(l.kind, l.id); item.ownerId = l.to || null; item.forSale = false; }
+    for (const l of lands) { const item = C.landItem(l.kind, l.id); item.ownerId = l.to || null; s.products = s.products.filter((p) => !(p.kind === 'land' && p.ref.id === l.id)); }
     const tx = {
       id: U.uid('t'), ts: Date.now(), type: spec.type || 'transfer', title: spec.title || '', note: spec.note || '',
       money: money.map((m) => ({ from: m.from || null, to: m.to || null, amount: m.amount })),
@@ -357,7 +378,8 @@
   /* Löschen: Autos und Gebiete werden besitzerlos, Angebote und Auktionen beendet. Verlauf bleibt lesbar. */
   C.deletePlayer = (id) => C.mutate((s) => {
     const p = C.player(id); if (!p) fail('Spieler nicht gefunden.');
-    s.listings = s.listings.filter((l) => l.sellerId !== id);
+    s.products = s.products.filter((l) => l.sellerId !== id);
+    s.contracts.forEach((k) => { if ((k.employerId === id || k.employeeId === id) && (k.status === 'active' || k.status === 'open')) { k.status = 'ended'; k.history.unshift({ ts: Date.now(), text: 'Beendet, weil ' + p.name + ' gelöscht wurde' }); } });
     s.auctions.forEach((a) => { if (a.status === 'open' && a.sellerId === id) { a.status = 'cancelled'; a.endedAt = Date.now(); } });
     s.auctions.forEach((a) => { if (a.status === 'open') a.bids = a.bids.filter((b) => b.playerId !== id); });
     s.cars.forEach((c) => { if (c.ownerId === id) c.ownerId = null; });
@@ -486,10 +508,11 @@
   C.deleteCar = (id) => C.mutate((s) => {
     if (C.carLock(id)) fail('Das Fahrzeug ist im Laden oder in einer Auktion. Bitte zuerst dort entfernen.');
     s.cars = s.cars.filter((c) => c.id !== id);
+    s.dealer.offer = s.dealer.offer.filter((x) => x !== id);
   });
   C.carLock = (carId) => {
     const s = C.state;
-    const l = s.listings.find((x) => x.carId === carId); if (l) return { type: 'listing', id: l.id };
+    const l = s.products.find((x) => x.kind === 'car' && x.ref.carId === carId && x.active); if (l) return { type: 'listing', id: l.id };
     const a = s.auctions.find((x) => x.carId === carId && x.status === 'open'); if (a) return { type: 'auction', id: a.id };
     return null;
   };
@@ -556,25 +579,6 @@
     if (used) fail('Diese Superkraft wird von ' + used + ' Fahrzeug(en) benutzt und kann nicht gelöscht werden.');
     if (s.powers.length <= 1) fail('Mindestens eine Superkraft muss bleiben.');
     s.powers = s.powers.filter((p) => p.id !== id);
-  });
-
-  /* ---------- Laden ---------- */
-  C.listCar = (carId, price) => C.mutate((s) => {
-    const car = C.car(carId); if (!car) fail('Fahrzeug nicht gefunden.');
-    if (!car.ownerId) fail('Nur Fahrzeuge mit Besitzer können angeboten werden.');
-    if (C.carLock(carId)) fail('Das Fahrzeug wird bereits verkauft oder versteigert.');
-    const l = { id: U.uid('l'), carId, sellerId: car.ownerId, price: intAmount(price, 'Verkaufspreis'), created: Date.now() };
-    s.listings.unshift(l); return l;
-  });
-  C.updateListing = (id, price) => C.mutate((s) => { const l = s.listings.find((x) => x.id === id); if (!l) fail('Angebot nicht gefunden.'); l.price = intAmount(price, 'Verkaufspreis'); });
-  C.unlist = (id) => C.mutate((s) => { s.listings = s.listings.filter((x) => x.id !== id); });
-  C.buyListing = (listingId, buyerId, key) => C.mutate((s) => {
-    const l = s.listings.find((x) => x.id === listingId); if (!l) fail('Dieses Angebot gibt es nicht mehr.');
-    if (!buyerId) fail('Bitte einen Käufer wählen.');
-    if (buyerId === l.sellerId) fail('Man kann sein eigenes Fahrzeug nicht kaufen.');
-    const car = C.car(l.carId);
-    return C.commit({ type: 'purchase', key, title: 'Ladenkauf: ' + car.name, allowLocked: [car.id],
-      money: [{ from: buyerId, to: l.sellerId, amount: l.price }], cars: [{ carId: car.id, from: l.sellerId, to: buyerId }] });
   });
 
   /* ---------- Handel ---------- */
@@ -673,7 +677,7 @@
       if (c.size < G.MIN_ISLAND || taken.has(c.id)) continue;
       const [ax, ay] = G.innerPoint(labels, m.w, c);
       m.islandSeq = (m.islandSeq || 0) + 1;
-      m.islands.push({ id: U.uid('i'), name: 'Insel ' + m.islandSeq, ax, ay, ownerId: null, price: null, forSale: false, named: false, lost: false, cells: c.size });
+      m.islands.push({ id: U.uid('i'), name: 'Insel ' + m.islandSeq, ax, ay, ownerId: null, price: null, named: false, lost: false, cells: c.size });
     }
   };
   C.islandAt = (x, y) => {
@@ -708,14 +712,13 @@
     const it = C.landItem(kind, id); if (!it) fail('Gebiet nicht gefunden.');
     if (patch.name != null) { const n = String(patch.name).trim(); if (!n) fail('Bitte einen Namen eingeben.'); it.name = n; it.named = true; }
     if (patch.price !== undefined) it.price = patch.price === '' || patch.price == null ? null : intAmount(patch.price, 'Preis', true);
-    if (patch.forSale != null) { if (patch.forSale && !it.ownerId) fail('Gebiete ohne Besitzer sind automatisch bei der Bank käuflich.'); it.forSale = !!patch.forSale; }
     if (patch.color !== undefined) it.color = patch.color;
   }, { type: 'map' });
   C.buyLand = (kind, id, buyerId, key) => C.mutate(() => {
     const it = C.landItem(kind, id); if (!it) fail('Gebiet nicht gefunden.');
     if (!buyerId) fail('Bitte einen Käufer wählen.');
     if (it.ownerId === buyerId) fail('Das Gebiet gehört bereits diesem Spieler.');
-    if (it.ownerId && !it.forSale) fail('Dieses Gebiet steht nicht zum Verkauf.');
+    if (it.ownerId) fail('Dieses Gebiet gehört ' + C.playerName(it.ownerId) + '. Kaufen geht nur über dessen Shop.');
     const price = C.landValue(it);
     return C.commit({ type: 'land', key, title: (kind === 'island' ? 'Inselkauf: ' : 'Grundstückskauf: ') + it.name,
       money: [{ from: buyerId, to: it.ownerId || null, amount: price }], lands: [{ kind, id, from: it.ownerId || null, to: buyerId }] });
@@ -731,7 +734,7 @@
     const x1 = U.clamp(Math.ceil(Math.max(x, x + w)), 0, m.w), y1 = U.clamp(Math.ceil(Math.max(y, y + h)), 0, m.h);
     if (x1 - x0 < 1 || y1 - y0 < 1) fail('Das Grundstück ist zu klein.');
     m.plotSeq = (m.plotSeq || 0) + 1;
-    const p = { id: U.uid('g'), name: 'Grundstück ' + m.plotSeq, x: x0, y: y0, w: x1 - x0, h: y1 - y0, ownerId: null, price: null, forSale: false };
+    const p = { id: U.uid('g'), name: 'Grundstück ' + m.plotSeq, x: x0, y: y0, w: x1 - x0, h: y1 - y0, ownerId: null, price: null };
     m.plots.push(p); return p;
   }, { type: 'map' });
   C.deleteLand = (kind, id) => C.mutate((s) => {

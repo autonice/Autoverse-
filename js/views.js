@@ -8,8 +8,9 @@
   V.home = () => {
     const st = C.stats(), s = C.state;
     const open = s.auctions.filter((a) => a.status === 'open');
-    const q = [['scan', '📸', 'Auto scannen'], ['transfer', '💸', 'Überweisen'], ['market', '🏪', 'Läden'], ['trade', '🤝', 'Handel'],
-      ['auctions', '🔨', 'Auktionen'], ['world', '🗺️', 'Weltkarte'], ['events', '🌋', 'Ereignisse'], ['rules', '📖', 'Regelbuch']];
+    const q = [['scan', '📸', 'Auto scannen'], ['transfer', '💸', 'Überweisen'], ['dealer', '🏪', 'Autohändler'], ['shops', '🛍️', 'Shops'],
+      ['work', '💼', 'Arbeit'], ['trade', '🤝', 'Handel'], ['auctions', '🔨', 'Auktionen'], ['world', '🗺️', 'Weltkarte']];
+    const pend = s.contracts.reduce((a, k) => a + k.pending.length, 0), act = s.contracts.filter((k) => k.status === 'active' && k.payType === 'round').length;
     return {
       title: 'AutoVerse',
       html:
@@ -21,9 +22,11 @@
         '<div class="grid2" style="margin-top:10px">' +
         '<div class="stat"><div class="v">' + U.money(st.money) + '</div><div class="l">Spielgeld gesamt</div></div>' +
         '<div class="stat"><div class="v">' + st.islands + ' / ' + st.plots + '</div><div class="l">Inseln / Grundstücke</div></div></div>' +
+        (!s.setupDone && !st.players ? '<div class="card hl"><b>Neues Spiel einrichten</b><p class="muted small">Der Assistent legt Spieler an, verteilt Startgeld und Startautos fair und gibt den Rest dem Autohändler.</p><button class="btn pri block" data-go="setup">🎲 Einrichtung starten</button></div>' : '') +
+        '<div class="card" style="margin-top:10px"><div class="row"><div class="grow"><div class="small muted">Spielrunde</div><b style="font-size:20px">Runde ' + s.round + '</b><div class="small muted">' + act + ' Rundengehälter' + (pend ? ' · <span class="neg">' + pend + ' offene Zahlungen</span>' : '') + '</div></div><button class="btn pri" data-act="nextRound">▶ Nächste Runde</button></div></div>' +
         '<div class="sec"><h2>Schnellzugriff</h2></div>' +
         '<div class="quick">' + q.map(([k, e, l]) => '<button data-act="quick" data-k="' + k + '"><span class="e">' + e + '</span>' + l + '</button>').join('') + '</div>' +
-        (st.players ? '' : '<div class="card" style="margin-top:14px"><b>Los geht’s!</b><p class="muted small">Lege zuerst die Spieler an. Danach kannst du Autos scannen und die Weltkarte fotografieren.</p><button class="btn pri block" data-act="addPlayer">Ersten Spieler anlegen</button></div>') +
+        (st.players || !s.setupDone ? '' : '<div class="card" style="margin-top:14px"><b>Los geht’s!</b><p class="muted small">Lege zuerst die Spieler an. Danach kannst du Autos scannen und die Weltkarte fotografieren.</p><button class="btn pri block" data-act="addPlayer">Ersten Spieler anlegen</button></div>') +
         '<div class="sec"><h2>Aktuelle Auktionen</h2><button class="btn sm ghost" data-act="quick" data-k="auctions">Alle</button></div>' +
         (open.length ? '<div class="list">' + open.slice(0, 4).map((a) => { const c = C.car(a.carId), hi = C.highestBid(a); return '<button class="item" data-go="auction-' + esc(a.id) + '">' + UI.carRow(c, '<div class="r">' + (hi ? U.money(hi.amount) : '<span class="muted small">keine Gebote</span>') + '</div>') + '</button>'; }).join('') + '</div>' : UI.empty('🔨', 'Keine laufenden Auktionen.')) +
         '<div class="sec"><h2>Letzte Transaktionen</h2></div>' +
@@ -36,7 +39,7 @@
   A.quick = (t) => {
     const k = t.dataset.k;
     if (k === 'transfer') { const ap = UI.activePlayer(); if (C.players().length < 2) return UI.toast('Dafür braucht es mindestens 2 Spieler.', { bad: true }); return A.transfer(null, null, ap ? ap.id : null); }
-    if (k === 'market' || k === 'trade' || k === 'auctions') { UI.marketTab = k === 'market' ? 'shop' : k; return UI.go('market'); }
+    if (['market', 'dealer', 'shops', 'trade', 'auctions'].includes(k)) { UI.marketTab = k === 'market' ? 'dealer' : k; return UI.go('market'); }
     UI.go(k);
   };
 
@@ -82,13 +85,16 @@
     const w = C.wealth(id), tab = UI.playerTab || 'cars';
     const cars = C.state.cars.filter((c) => c.ownerId === id);
     const lands = C.allLandItems().filter((l) => l.ownerId === id);
-    const listings = C.state.listings.filter((l) => l.sellerId === id);
+    const prods = C.state.products.filter((x) => x.sellerId === id);
+    const sales = C.state.sales.filter((x) => x.sellerId === id || x.buyerId === id);
     const txs = C.state.tx.filter((t) => t.money.some((m) => m.from === id || m.to === id) || t.cars.some((c) => c.from === id || c.to === id) || t.lands.some((l) => l.from === id || l.to === id));
     const isActive = UI.activePlayer() && UI.activePlayer().id === id;
     let body = '';
     if (tab === 'cars') body = cars.length ? '<div class="cars">' + cars.map(UI.carCard).join('') + '</div>' : UI.empty('🚗', 'Noch keine Autos.', '<button class="btn sm pri" data-go="scan">Auto scannen</button>');
-    if (tab === 'land') body = lands.length ? '<div class="list">' + lands.map((l) => { const k = C.landKind(l); return '<button class="item" data-act="land" data-kind="' + k + '" data-id="' + esc(l.id) + '"><span class="avatar">' + (k === 'island' ? '🏝️' : '📐') + '</span><div class="mid"><div class="t">' + esc(l.name) + '</div><div class="s">' + (k === 'island' ? 'Insel' : 'Grundstück') + ' · ' + C.landSize(l) + ' Felder' + (l.forSale ? ' · zu verkaufen' : '') + '</div></div><div class="r">' + U.money(C.landValue(l)) + '</div></button>'; }).join('') + '</div>' : UI.empty('🏝️', 'Keine Inseln oder Grundstücke.');
-    if (tab === 'shop') body = (listings.length ? '<div class="list">' + listings.map((l) => '<button class="item" data-act="editListing" data-id="' + esc(l.id) + '">' + UI.carRow(C.car(l.carId), '<div class="r">' + U.money(l.price) + '</div>') + '</button>').join('') + '</div>' : UI.empty('🏷️', 'Der Laden ist leer.')) + '<button class="btn block" style="margin-top:12px" data-act="newListing" data-pid="' + esc(id) + '">＋ Auto im Laden anbieten</button>';
+    if (tab === 'land') body = lands.length ? '<div class="list">' + lands.map((l) => { const k = C.landKind(l); return '<button class="item" data-act="land" data-kind="' + k + '" data-id="' + esc(l.id) + '"><span class="avatar">' + (k === 'island' ? '🏝️' : '📐') + '</span><div class="mid"><div class="t">' + esc(l.name) + '</div><div class="s">' + (k === 'island' ? 'Insel' : 'Grundstück') + ' · ' + C.landSize(l) + ' Felder' + (C.landOnSale(k, l.id) ? ' · im Shop' : '') + '</div></div><div class="r">' + U.money(C.landValue(l)) + '</div></button>'; }).join('') + '</div>' : UI.empty('🏝️', 'Keine Inseln oder Grundstücke.');
+    if (tab === 'shop') body = (prods.length ? '<div class="cars">' + prods.map((x) => UI.productCard(x, true)).join('') + '</div>' : UI.empty('🏷️', 'Der Shop ist leer.')) + '<button class="btn block" style="margin-top:12px" data-act="newProduct" data-pid="' + esc(id) + '">＋ Angebot erstellen</button>' +
+      '<div class="sec"><h2>Verkäufe & Käufe</h2></div>' + (sales.length ? '<div class="list">' + sales.slice(0, 50).map((x) => '<div class="item"><span class="avatar">' + (x.sellerId === id ? '💰' : '🛒') + '</span><div class="mid"><div class="t">' + x.qty + '× ' + esc(x.name) + '</div><div class="s">' + (x.sellerId === id ? 'an ' + esc(C.playerName(x.buyerId)) : 'von ' + esc(C.playerName(x.sellerId))) + ' · ' + esc(U.ago(x.ts)) + '</div></div><div class="r ' + (x.sellerId === id ? 'pos' : 'neg') + '">' + (x.sellerId === id ? '+' : '−') + U.money(x.total) + '</div></div>').join('') + '</div>' : '<div class="empty small">Noch keine Verkäufe.</div>');
+    if (tab === 'work') body = UI.playerWork(id);
     if (tab === 'tx') body = txs.length ? '<div class="list">' + txs.slice(0, 100).map((t) => UI.txLine(t, id)).join('') + '</div>' : UI.empty('💶', 'Keine Buchungen.');
     return {
       title: p.name, parent: 'players',
@@ -98,7 +104,7 @@
         '<div class="btnrow" style="margin-top:10px"><button class="btn" data-act="deposit" data-id="' + esc(id) + '">＋ Geld</button><button class="btn" data-act="withdraw" data-id="' + esc(id) + '">− Geld</button></div></div>' +
         '<div class="grid3"><div class="stat"><div class="v small">' + U.money(w.cars) + '</div><div class="l">Autos</div></div><div class="stat"><div class="v small">' + U.money(w.land) + '</div><div class="l">Land</div></div><div class="stat"><div class="v small">' + U.money(w.total) + '</div><div class="l">Gesamtvermögen</div></div></div>' +
         '<div class="row" style="margin:12px 0"><span class="small muted grow">Startkapital: ' + U.money(p.startCapital) + '</span>' + (isActive ? '<span class="badge">✓ aktiver Spieler</span>' : '<button class="btn sm" data-act="makeActive" data-id="' + esc(id) + '">Als aktiv setzen</button>') + '</div>' +
-        '<div class="seg">' + [['cars', 'Autos ' + cars.length], ['land', 'Besitz ' + lands.length], ['shop', 'Laden ' + listings.length], ['tx', 'Verlauf']].map(([k, l]) => '<button data-act="ptab" data-k="' + k + '" class="' + (tab === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' + body +
+        '<div class="seg">' + [['cars', 'Autos ' + cars.length], ['land', 'Besitz ' + lands.length], ['shop', 'Shop ' + prods.length], ['work', 'Arbeit'], ['tx', 'Verlauf']].map(([k, l]) => '<button data-act="ptab" data-k="' + k + '" class="' + (tab === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' + body +
         '<div class="btnrow" style="margin-top:22px"><button class="btn ghost" data-act="editPlayer" data-id="' + esc(id) + '">✏️ Bearbeiten</button><button class="btn danger" data-act="delPlayer" data-id="' + esc(id) + '">Löschen</button></div>',
       acts: {
         ptab: (t) => { UI.playerTab = t.dataset.k; UI.render(true); },
@@ -118,7 +124,7 @@
   };
   A.delPlayer = async (t) => {
     const p = C.player(t.dataset.id);
-    const ok = await UI.confirm({ title: p.name + ' löschen?', html: '<p class="muted">Autos und Gebiete werden besitzerlos, Laden-Angebote und eigene Auktionen werden beendet, das Guthaben verfällt. Der Verlauf bleibt erhalten. Vorher wird ein Sicherungspunkt erstellt.</p>', ok: 'Endgültig löschen', danger: true, requireText: p.name });
+    const ok = await UI.confirm({ title: p.name + ' löschen?', html: '<p class="muted">Autos und Gebiete werden besitzerlos, Shop-Angebote, Arbeitsverträge und eigene Auktionen werden beendet, das Guthaben verfällt. Der Verlauf bleibt erhalten. Vorher wird ein Sicherungspunkt erstellt.</p>', ok: 'Endgültig löschen', danger: true, requireText: p.name });
     if (!ok) return;
     await C.snapshot('Vor Löschen von ' + p.name);
     if (UI.run(() => C.deletePlayer(p.id), p.name + ' gelöscht')) UI.go('players');
@@ -247,7 +253,7 @@
         '<div class="divider"></div><div class="row"><span class="grow muted">Fahrzeugpreis' + (C.inflation().factor > 1 ? '<br><span class="small">inkl. Preisfaktor ×' + String(C.inflation().factor).replace('.', ',') + '</span>' : '') + '</span><b style="font-size:20px">' + U.money(d.price) + '</b></div></div>' +
         '<div class="chips" style="margin-bottom:14px"><button data-act="reroll" data-k="all">🎲 Alles neu</button><button data-act="reroll" data-k="name">🎲 Name</button><button data-act="reroll" data-k="power">🎲 Superkraft</button><button data-act="reroll" data-k="rarity">🎲 Seltenheit</button></div>' +
         '<div class="card"><label class="f"><span>Name (änderbar)</span><input class="in" name="cname" value="' + esc(d.name) + '" maxlength="40"></label>' +
-        '<label class="f"><span>Besitzer</span></label>' + UI.playerChips('owner', d.ownerId, { bank: 'Niemand' }) +
+        '<label class="f"><span>Besitzer</span></label>' + UI.playerChips('owner', d.ownerId, { bank: '🏪 Händler' }) +
         '<label class="switch" style="margin-top:8px"><span>Besitzer kauft das Auto von der Bank<br><span class="small muted">Preis wird vom Konto abgezogen</span></span><input type="checkbox" name="buy"' + (d.buy ? ' checked' : '') + '></label>' +
         '<div class="err"></div><button class="btn pri block" data-act="saveCar">✓ Fahrzeug speichern</button><button class="btn ghost block" style="margin-top:10px" data-act="discard">Verwerfen</button></div>',
       mount: (el) => {
@@ -291,13 +297,13 @@
       title: c.name, parent: 'cars',
       html: '<div class="hero" style="--rc:' + r.color + '">' + (c.photoId ? '<img data-photo="' + esc(c.photoId) + '" alt="">' : '🚗') + '<div class="over"><div class="row wrap">' + UI.rarityBadge(c.rarity) + '<span class="badge">' + esc(c.id) + '</span>' + (lock ? '<span class="badge">' + (lock.type === 'auction' ? '🔨 in Auktion' : '🏷️ im Laden') + '</span>' : '') + '</div><h2 style="margin-top:6px">' + esc(c.name) + '</h2></div></div>' +
         '<div class="kv"><div><b style="color:' + UI.condColor(c.condition) + '">' + c.condition + ' %</b><span>Zustand</span></div><div><b>' + c.strength + '</b><span>Stärke</span></div><div><b>' + c.armor + '</b><span>Panzerung</span></div><div><b>' + c.speed + '</b><span>Tempo</span></div></div>' +
-        '<div class="card" style="margin-top:12px"><div class="row"><span class="grow muted">Besitzer</span>' + (owner ? '<button class="btn sm ghost" data-go="player-' + esc(owner.id) + '">' + UI.avatar(owner, 'sm') + ' ' + esc(owner.name) + '</button>' : '<b>Niemand</b>') + '</div><div class="divider"></div><div class="row"><span class="grow muted">Fahrzeugwert</span><b style="font-size:20px">' + U.money(c.price) + '</b></div></div>' +
+        '<div class="card" style="margin-top:12px"><div class="row"><span class="grow muted">Besitzer</span>' + (owner ? '<button class="btn sm ghost" data-go="player-' + esc(owner.id) + '">' + UI.avatar(owner, 'sm') + ' ' + esc(owner.name) + '</button>' : '<b>🏪 Autohändler</b>') + '</div><div class="divider"></div><div class="row"><span class="grow muted">Fahrzeugwert</span><b style="font-size:20px">' + U.money(c.price) + '</b></div></div>' +
         '<div class="card"><div class="power"><div class="pi">' + esc(pw ? pw.icon : '❔') + '</div><div class="grow"><b>' + esc(pw ? pw.name : 'Unbekannt') + '</b><div class="stars">' + UI.stars(c.strength) + '</div><div class="small muted">' + esc(pw ? pw.desc : '') + '</div><div class="small" style="margin-top:6px">📜 ' + esc(pw ? pw.rules.replace(/\bS\b/g, String(c.strength)) : '') + '</div></div></div>' +
         (c.abilities.length ? '<div class="divider"></div><div class="small muted" style="margin-bottom:6px">Zusatzfähigkeiten</div>' + c.abilities.map((a) => { const x = C.power(a); return x ? '<div class="power" style="margin-bottom:8px"><div class="pi" style="width:36px;height:36px;font-size:19px">' + esc(x.icon) + '</div><div><b>' + esc(x.name) + '</b><div class="small muted">' + esc(x.rules.replace(/\bS\b/g, String(c.strength))) + '</div></div></div>' : ''; }).join('') : '') + '</div>' +
         (c.notes ? '<div class="card small"><b>Notizen</b><p style="margin:4px 0 0;white-space:pre-wrap">' + esc(c.notes) + '</p></div>' : '') +
         '<div class="grid2"><button class="btn" data-act="workshop">🔧 Werkstatt</button><button class="btn" data-act="editCar">✏️ Bearbeiten</button>' +
         (lock ? (lock.type === 'auction' ? '<button class="btn" data-go="auction-' + esc(lock.id) + '">🔨 Zur Auktion</button>' : '<button class="btn" data-act="editListing" data-id="' + esc(lock.id) + '">🏷️ Angebot</button>')
-          : '<button class="btn" data-act="sellCar"' + (c.ownerId ? '' : ' disabled') + '>🏷️ Im Laden anbieten</button><button class="btn" data-act="auctionCar"' + (c.ownerId ? '' : ' disabled') + '>🔨 Versteigern</button>') +
+          : '<button class="btn" data-act="sellCar"' + (c.ownerId ? '' : ' disabled') + '>🏷️ Im Shop anbieten</button><button class="btn" data-act="auctionCar"' + (c.ownerId ? '' : ' disabled') + '>🔨 Versteigern</button>') +
         '<button class="btn" data-act="tradeCar"' + (c.ownerId && !lock ? '' : ' disabled') + '>🤝 Handeln</button><button class="btn" data-act="ownerCar"' + (lock ? ' disabled' : '') + '>👤 Besitzer ändern</button></div>' +
         '<div class="sec"><h2>Verlauf</h2></div><div class="list">' + c.log.slice(0, 30).map((l) => '<div class="item"><div class="mid"><div class="small">' + esc(l.text) + '</div><div class="s">' + esc(U.dateLong(l.ts)) + '</div></div></div>').join('') + '</div>' +
         '<button class="btn danger block" style="margin-top:18px" data-act="delCar">Fahrzeug löschen</button>',
@@ -309,7 +315,7 @@
         tradeCar: () => { UI.tradeDraft = { a: c.ownerId, b: null, aCars: [id], bCars: [], aMoney: '', bMoney: '', note: '' }; UI.marketTab = 'trade'; UI.go('market'); },
         ownerCar: () => {
           const key = U.uid('k');
-          const s = UI.sheet('<h2>Besitzer ändern</h2><p class="small muted">Direkte Übergabe durch den Spielleiter, ohne Geld. Für Verkäufe bitte Laden, Handel oder Auktion nutzen.</p>' + UI.playerChips('o', c.ownerId, { bank: 'Niemand' }) + '<div class="err"></div><button class="btn pri block" style="margin-top:14px" data-act="ok">Übernehmen</button>', {
+          const s = UI.sheet('<h2>Besitzer ändern</h2><p class="small muted">Direkte Übergabe durch den Spielleiter, ohne Geld. Für Verkäufe bitte Shop, Handel oder Auktion nutzen.</p>' + UI.playerChips('o', c.ownerId, { bank: '🏪 Händler' }) + '<div class="err"></div><button class="btn pri block" style="margin-top:14px" data-act="ok">Übernehmen</button>', {
             acts: { ok: (b) => UI.once(b, () => UI.tryForm(s.el, () => { const o = UI.pickVal(s.el, 'o'); if ((o || null) === (c.ownerId || null)) throw new C.GameError('Keine Änderung.'); C.setCarOwner(id, o, key); s.close(); UI.toast('Besitzer geändert'); })) }
           });
         },
@@ -371,70 +377,10 @@
     draw();
   }
 
-  /* =================== Markt: Läden, Handel, Auktionen =================== */
-  V.market = () => {
-    const tab = UI.marketTab || 'shop';
-    let body = tab === 'shop' ? shopBody() : tab === 'trade' ? tradeBody() : auctionsBody();
-    return {
-      title: 'Markt',
-      html: '<div class="seg">' + [['shop', '🏪 Läden'], ['trade', '🤝 Handel'], ['auctions', '🔨 Auktionen']].map(([k, l]) => '<button data-act="mtab" data-k="' + k + '" class="' + (tab === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' + body,
-      acts: Object.assign({ mtab: (t) => { UI.marketTab = t.dataset.k; UI.render(); } }, tradeActs),
-      mount: (el) => { if (tab === 'trade') tradeMount(el); }
-    };
-  };
-  function shopBody() {
-    const ap = UI.activePlayer(), s = C.state;
-    if (!C.players().length) return UI.empty('👥', 'Lege zuerst Spieler an.', '<button class="btn pri" data-act="addPlayer">Spieler anlegen</button>');
-    let html = '';
-    if (ap) {
-      const mine = s.listings.filter((l) => l.sellerId === ap.id);
-      html += '<div class="sec" style="margin-top:4px"><h2>' + UI.avatar(ap, 'sm') + ' Laden von ' + esc(ap.name) + '</h2></div>' +
-        (mine.length ? '<div class="list">' + mine.map((l) => '<button class="item" data-act="editListing" data-id="' + esc(l.id) + '">' + UI.carRow(C.car(l.carId), '<div class="r">' + U.money(l.price) + '<div class="small muted">bearbeiten</div></div>') + '</button>').join('') + '</div>' : UI.empty('🏷️', 'Noch nichts im Angebot.')) +
-        '<button class="btn block" style="margin-top:10px" data-act="newListing" data-pid="' + esc(ap.id) + '">＋ Eigenes Auto anbieten</button>';
-    } else html += '<div class="card">Wähle oben rechts den <b>aktiven Spieler</b>, um seinen Laden zu verwalten und einzukaufen.</div>';
-    const others = C.players().filter((p) => !ap || p.id !== ap.id);
-    html += '<div class="sec"><h2>' + (ap ? 'Läden der anderen' : 'Alle Läden') + '</h2></div>';
-    let any = false;
-    others.forEach((p) => {
-      const ls = s.listings.filter((l) => l.sellerId === p.id); if (!ls.length) return; any = true;
-      html += '<div class="small muted" style="margin:12px 2px 6px;display:flex;gap:8px;align-items:center">' + UI.avatar(p, 'sm') + '<b>' + esc(p.name) + '</b> · ' + ls.length + ' Angebot(e)</div><div class="list">' +
-        ls.map((l) => '<button class="item" data-act="buyListing" data-id="' + esc(l.id) + '">' + UI.carRow(C.car(l.carId), '<div class="r">' + U.money(l.price) + '<div class="small" style="color:#9db4ff">kaufen</div></div>') + '</button>').join('') + '</div>';
-    });
-    if (!any) html += UI.empty('🛒', 'Keine Angebote.');
-    return html;
-  }
-  A.newListing = (t, e, carId) => {
-    const pid = t && t.dataset.pid;
-    const cars = C.state.cars.filter((c) => c.ownerId && !C.carLock(c.id) && (!pid || c.ownerId === pid) && (!carId || c.id === carId));
-    if (!cars.length) return UI.toast('Keine freien Autos zum Anbieten.', { bad: true });
-    const s = UI.sheet('<h2>Auto im Laden anbieten</h2>' +
-      '<label class="f"><span>Fahrzeug</span><select class="in" name="car">' + cars.map((c) => '<option value="' + esc(c.id) + '">' + esc(c.name + ' (' + C.playerName(c.ownerId) + ', Wert ' + U.money(c.price) + ')') + '</option>').join('') + '</select></label>' +
-      UI.amountField('price', cars[0].price, 'Verkaufspreis') + '<div class="err"></div><button class="btn pri block" data-act="ok">Anbieten</button>', {
-      acts: { ok: (b) => UI.once(b, () => UI.tryForm(s.el, () => { C.listCar(U.$('[name=car]', s.el).value, U.$('[name=price]', s.el).value); s.close(); UI.toast('Im Laden angeboten'); })) },
-      mount: (el) => { U.$('[name=car]', el).addEventListener('change', (ev) => { U.$('[name=price]', el).value = U.num(C.car(ev.target.value).price); }); }
-    });
-  };
-  A.editListing = (t) => {
-    const l = C.state.listings.find((x) => x.id === t.dataset.id); if (!l) return;
-    const c = C.car(l.carId);
-    const s = UI.sheet('<h2>Angebot bearbeiten</h2><div class="list" style="margin-bottom:14px"><div class="item">' + UI.carRow(c, '<div class="r small muted">Wert<br>' + U.money(c.price) + '</div>') + '</div></div>' + UI.amountField('price', l.price, 'Verkaufspreis') + '<div class="err"></div>' +
-      '<div class="btnrow"><button class="btn danger" data-act="rm">Aus Verkauf nehmen</button><button class="btn pri" data-act="ok">Speichern</button></div>', {
-      acts: {
-        ok: (b) => UI.once(b, () => UI.tryForm(s.el, () => { C.updateListing(l.id, U.$('[name=price]', s.el).value); s.close(); UI.toast('Preis geändert'); })),
-        rm: (b) => UI.once(b, () => UI.tryForm(s.el, () => { C.unlist(l.id); s.close(); UI.toast('Aus dem Laden genommen'); }))
-      }
-    });
-  };
-  A.buyListing = (t) => {
-    const l = C.state.listings.find((x) => x.id === t.dataset.id); if (!l) return;
-    const c = C.car(l.carId), pw = C.power(c.powerId), key = U.uid('k'), ap = UI.activePlayer();
-    const s = UI.sheet('<h2>Auto kaufen</h2><div class="list" style="margin-bottom:12px"><div class="item">' + UI.carRow(c) + '</div></div>' +
-      '<p class="small muted">' + esc(pw ? pw.icon + ' ' + pw.name : '') + ' · Stärke ' + c.strength + ' · Zustand ' + c.condition + ' % · Wert ' + U.money(c.price) + '</p>' +
-      '<label class="f"><span>Käufer</span></label>' + UI.playerChips('buyer', ap && ap.id !== l.sellerId ? ap.id : null, { exclude: [l.sellerId], balance: true }) +
-      '<div class="summary" style="margin-top:14px"><div class="line"><span>Verkäufer</span><b>' + esc(C.playerName(l.sellerId)) + '</b></div><div class="line"><span>Preis</span><b>' + U.money(l.price) + '</b></div></div><div class="err"></div>' +
-      '<button class="btn pri block" data-act="ok" style="margin-top:12px">Kauf bestätigen</button>', {
-      acts: { ok: (b) => UI.once(b, () => UI.tryForm(s.el, () => { const tx = C.buyListing(l.id, UI.pickVal(s.el, 'buyer'), key); s.close(); UI.toast(c.name + ' gekauft', { action: 'Rückgängig', onAction: () => UI.run(() => C.reverse(tx.id), 'Kauf storniert') }); })) }
-    });
+  /* =================== Markt: Handel, Auktionen (Händler & Shops in views2.js) =================== */
+  V._marketV1 = () => {
+    const tab = UI.marketTab;
+    return { body: tab === 'trade' ? tradeBody() : tab === 'auctions' ? auctionsBody() : '', acts: tradeActs, mount: (el) => { if (tab === 'trade') tradeMount(el); } };
   };
 
   /* Handel */
@@ -543,7 +489,7 @@
   /* =================== Inseln & Grundstücke =================== */
   V.lands = () => {
     const tab = UI.landTab || 'islands', m = C.state.map;
-    const row = (l, k) => { const o = l.ownerId ? C.player(l.ownerId) : null; return '<button class="item" data-act="land" data-kind="' + k + '" data-id="' + esc(l.id) + '"><span class="avatar" style="--pc:' + (o ? o.color : 'transparent') + '">' + (k === 'island' ? '🏝️' : '📐') + '</span><div class="mid"><div class="t">' + esc(l.name) + (l.lost ? ' <span class="tag">nicht auf Karte</span>' : '') + (l.forSale ? ' <span class="tag">zu verkaufen</span>' : '') + '</div><div class="s">' + C.landSize(l) + ' Felder · ' + esc(o ? o.name : 'Bank') + '</div></div><div class="r">' + U.money(C.landValue(l)) + '</div></button>'; };
+    const row = (l, k) => { const o = l.ownerId ? C.player(l.ownerId) : null; return '<button class="item" data-act="land" data-kind="' + k + '" data-id="' + esc(l.id) + '"><span class="avatar" style="--pc:' + (o ? o.color : 'transparent') + '">' + (k === 'island' ? '🏝️' : '📐') + '</span><div class="mid"><div class="t">' + esc(l.name) + (l.lost ? ' <span class="tag">nicht auf Karte</span>' : '') + (C.landOnSale(k, l.id) ? ' <span class="tag">im Shop</span>' : '') + '</div><div class="s">' + C.landSize(l) + ' Felder · ' + esc(o ? o.name : 'Bank') + '</div></div><div class="r">' + U.money(C.landValue(l)) + '</div></button>'; };
     let body = '';
     if (tab === 'islands') body = m.islands.length ? '<div class="list">' + m.islands.map((l) => row(l, 'island')).join('') + '</div>' : UI.empty('🏝️', 'Noch keine Inseln. Fotografiere die Spielfläche oder zeichne Land im Editor.', '<button class="btn pri" data-go="world">Zur Weltkarte</button>');
     if (tab === 'plots') body = m.plots.length ? '<div class="list">' + m.plots.map((l) => row(l, 'plot')).join('') + '</div>' : UI.empty('📐', 'Noch keine Grundstücke. Zeichne sie im Editor mit dem Werkzeug „Grundstück“ ein.', '<button class="btn pri" data-go="world">Zur Weltkarte</button>');
@@ -562,7 +508,8 @@
     const s = UI.sheet('<h2>' + (kind === 'island' ? '🏝️ ' : '📐 ') + esc(it.name) + '</h2><div data-b></div>', {
       acts: {
         save: (b) => UI.once(b, () => UI.tryForm(s.el, () => { C.updateLand(kind, id, { name: U.$('[name=name]', s.el).value, price: U.$('[name=price]', s.el).value.trim() === '' ? '' : U.$('[name=price]', s.el).value }); UI.toast('Gespeichert'); draw(); return false; })),
-        sale: () => { if (UI.run(() => C.updateLand(kind, id, { forSale: !it.forSale }))) draw(); },
+        sale: () => { const pr = C.landOnSale(kind, id); s.close(); if (pr) UI.productSheet(pr); else { const cur = C.landItem(kind, id); UI.productSheet(null, { sellerId: cur.ownerId, kind: 'land', ref: { kind, id }, name: cur.name, category: 'Grundstücke', price: '', autoPrice: true }); } },
+        shopBuy: () => { const pr = C.landOnSale(kind, id); s.close(); if (pr) UI.buySheet(pr); },
         buy: (b) => UI.once(b, () => UI.tryForm(s.el, () => { const buyer = UI.pickVal(s.el, 'buyer'); const tx = C.buyLand(kind, id, buyer, U.uid('k')); UI.toast(it.name + ' gekauft', { action: 'Rückgängig', onAction: () => UI.run(() => C.reverse(tx.id), 'Kauf storniert') }); draw(); return false; })),
         owner: (b) => UI.once(b, () => UI.tryForm(s.el, () => { C.setLandOwner(kind, id, UI.pickVal(s.el, 'owner'), U.uid('k')); UI.toast('Besitzer geändert'); draw(); return false; })),
         show: () => { s.close(); UI.mapFocus = kind === 'island' ? { x: it.ax, y: it.ay } : { x: it.x + it.w / 2, y: it.y + it.h / 2 }; UI.go('world'); },
@@ -572,14 +519,15 @@
     function draw() {
       const cur = C.landItem(kind, id); if (!cur) { s.close(); return; }
       const owner = cur.ownerId ? C.player(cur.ownerId) : null;
-      const canBuy = !owner || cur.forSale;
+      const canBuy = !owner, onSale = C.landOnSale(kind, id);
       U.$('[data-b]', s.el).innerHTML =
         '<div class="summary"><div class="line"><span>Besitzer</span><b>' + esc(owner ? owner.name : 'Bank (frei)') + '</b></div><div class="line"><span>Größe</span><b>' + C.landSize(cur) + ' Felder</b></div><div class="line"><span>Wert / Preis</span><b>' + U.money(C.landValue(cur)) + '</b></div>' +
         (kind === 'plot' ? '<div class="line"><span>Liegt auf</span><b>' + esc(((C.islandAt(cur.x + cur.w / 2, cur.y + cur.h / 2)) || { name: 'Wasser' }).name) + '</b></div>' : '') + '</div>' +
         (cur.lost ? '<p class="small" style="color:var(--warn)">Diese Insel ist auf der Karte nicht mehr vorhanden (Land entfernt). Besitz und Name bleiben gespeichert.</p>' : '') +
         '<div class="err"></div>' +
         (canBuy && C.players().length ? '<div class="card" style="margin-top:12px"><b>' + (owner ? 'Von ' + esc(owner.name) + ' kaufen' : 'Von der Bank kaufen') + '</b><label class="f" style="margin-top:8px"><span>Käufer</span></label>' + UI.playerChips('buyer', ap && (!owner || ap.id !== owner.id) ? ap.id : null, { exclude: owner ? [owner.id] : [], balance: true }) + '<button class="btn pri block" style="margin-top:12px" data-act="buy">Für ' + U.money(C.landValue(cur)) + ' kaufen</button></div>' : '') +
-        (owner ? '<button class="btn block" style="margin-top:10px" data-act="sale">' + (cur.forSale ? '🏷️ Nicht mehr verkaufen' : '🏷️ Zum Verkauf anbieten') + '</button>' : '') +
+        (owner && onSale && (!ap || ap.id !== owner.id) ? '<button class="btn pri block" style="margin-top:10px" data-act="shopBuy">🛒 Im Shop von ' + esc(owner.name) + ' kaufen (' + U.money(C.unitPrice(onSale)) + ')</button>' : '') +
+        (owner ? '<button class="btn block" style="margin-top:10px" data-act="sale">' + (onSale ? '🏷️ Shop-Angebot bearbeiten' : '🏷️ Im Shop anbieten') + '</button>' : '') +
         '<div class="card" style="margin-top:12px"><label class="f"><span>Name</span><input class="in" name="name" value="' + esc(cur.name) + '" maxlength="40"></label>' +
         '<label class="f"><span>Eigener Preis (leer = automatisch ' + U.money(C.landSize(cur) * C.state.settings.landPricePerCell) + ')</span><input class="in" name="price" inputmode="numeric" value="' + (cur.price != null ? esc(U.num(cur.price)) : '') + '"></label><button class="btn block" data-act="save">Speichern</button></div>' +
         '<details class="card"><summary style="cursor:pointer;font-weight:700">Besitzer direkt ändern (Spielleiter)</summary><p class="small muted">Ohne Geld. Wird im Verlauf protokolliert.</p>' + UI.playerChips('owner', cur.ownerId, { bank: 'Niemand' }) + '<button class="btn block" style="margin-top:10px" data-act="owner">Übernehmen</button></details>' +
@@ -704,7 +652,7 @@
       },
       newSave: () => {
         const s = UI.sheet('<h2>Neues Spiel</h2><p class="small muted">Der aktuelle Spielstand bleibt unverändert gespeichert.</p><label class="f"><span>Name</span><input class="in" name="n" placeholder="z. B. Sommerturnier" maxlength="40"></label><div class="err"></div><button class="btn pri block" data-act="ok">Anlegen und wechseln</button>', {
-          acts: { ok: (b) => UI.once(b, () => { const n = U.$('[name=n]', s.el).value.trim() || 'Neues Spiel'; UI.runAsync(async () => { await C.createSave(n); s.close(); UI.go('home'); }, 'Neues Spiel angelegt'); return true; }) }
+          acts: { ok: (b) => UI.once(b, () => { const n = U.$('[name=n]', s.el).value.trim() || 'Neues Spiel'; UI.runAsync(async () => { await C.createSave(n); s.close(); UI.go('setup'); }, 'Neues Spiel angelegt'); return true; }) }
         });
       },
       loadSave: (t) => UI.runAsync(async () => { await C.loadSave(t.dataset.id); UI.go('home'); }, 'Spielstand geladen'),
@@ -793,10 +741,10 @@
   /* =================== Mehr =================== */
   V.more = () => ({
     title: 'Mehr',
-    html: '<div class="list">' + [['events', '🌋', 'Naturkatastrophen', 'Zufällige Weltereignisse'], ['rules', '📖', 'Regelbuch', C.state.rules.length + ' Regeln'], ['powers', '⚡', 'Superkräfte', C.state.powers.length + ' Kräfte'], ['lands', '🏝️', 'Inseln & Grundstücke', 'Besitz und Preise'], ['saves', '💾', 'Spielstände & Backup', 'Export, Import, Wiederherstellung'], ['settings', '⚙️', 'Einstellungen', 'Preise, Wahrscheinlichkeiten, Kosten']]
+    html: '<div class="list">' + [['work', '💼', 'Arbeit & Verträge', 'Jobs, Gehälter, Spielrunden'], ['setup', '🎲', 'Einrichtungsassistent', 'Spieler, Startgeld und Startautos fair verteilen'], ['events', '🌋', 'Naturkatastrophen', 'Zufällige Weltereignisse'], ['rules', '📖', 'Regelbuch', C.state.rules.length + ' Regeln'], ['powers', '⚡', 'Superkräfte', C.state.powers.length + ' Kräfte'], ['lands', '🏝️', 'Inseln & Grundstücke', 'Besitz und Preise'], ['saves', '💾', 'Spielstände & Backup', 'Export, Import, Wiederherstellung'], ['settings', '⚙️', 'Einstellungen', 'Preise, Wahrscheinlichkeiten, Kosten']]
       .map(([k, e, t, s]) => '<button class="item" data-go="' + k + '"><span class="avatar">' + e + '</span><div class="mid"><div class="t">' + t + '</div><div class="s">' + esc(s) + '</div></div><span class="muted">›</span></button>').join('') + '</div>' +
       (UI.canFullscreen() ? '<button class="btn block" style="margin-top:12px" data-act="fullscreen">⛶ Vollbild umschalten</button>' : '') +
-      '<div class="card small muted" style="margin-top:16px"><b>Zum Home-Bildschirm hinzufügen</b><br>iPhone (Safari): Teilen-Symbol → „Zum Home-Bildschirm“.<br>Android (Chrome): Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.<br>Danach funktioniert AutoVerse auch offline.</div>' +
-      '<p class="center small muted">AutoVerse V1.1 · alle Daten bleiben auf diesem Gerät</p>'
+      '<div class="card small muted" style="margin-top:16px"><b>Zum Home-Bildschirm hinzufügen</b><br>iPhone (Safari): Teilen-Symbol → „Zum Home-Bildschirm“.<br>Android (Chrome): Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.<br></div>' +
+      '<p class="center small muted">AutoVerse V2.0 · World & Economy Update · alle Daten bleiben auf diesem Gerät</p>'
   });
 })(window.AV);
