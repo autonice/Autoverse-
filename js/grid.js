@@ -277,5 +277,47 @@
     return { water: [{ lab: water.lab, rgb: water.rgb }], land: land.map((g) => ({ lab: g.lab, rgb: g.rgb })), heights };
   };
 
+  /* Flächen-Erkennung für gemusterte Teppiche: pro Rasterfeld Durchschnittsfarbe + Musterstärke,
+     Gruppen bilden, die Gruppe in der Bildmitte ist Land (Teppich), alles andere Wasser. */
+  G.autoMap = (rgba, iw, ih, gw, gh, minSize) => {
+    const n = gw * gh, F = new Float32Array(n * 4);
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+      const x0 = Math.floor(x * iw / gw), x1 = Math.max(x0 + 1, Math.floor((x + 1) * iw / gw)), y0 = Math.floor(y * ih / gh), y1 = Math.max(y0 + 1, Math.floor((y + 1) * ih / gh));
+      let L = 0, A = 0, B = 0, L2 = 0, c = 0;
+      for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) { const p = (yy * iw + xx) * 4; const lab = G.toLab(rgba[p], rgba[p + 1], rgba[p + 2]); L += lab[0]; A += lab[1]; B += lab[2]; L2 += lab[0] * lab[0]; c++; }
+      L /= c; A /= c; B /= c; const sd = Math.sqrt(Math.max(0, L2 / c - L * L));
+      const i = y * gw + x; F[i * 4] = L * 0.5; F[i * 4 + 1] = A; F[i * 4 + 2] = B; F[i * 4 + 3] = sd * 1.5;
+    }
+    // Nachbarn mitteln, damit Muster nicht zerfallen
+    const S = new Float32Array(n * 4);
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) for (let k = 0; k < 4; k++) {
+      let s = 0, c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue; s += F[(yy * gw + xx) * 4 + k]; c++; }
+      S[(y * gw + x) * 4 + k] = s / c;
+    }
+    const d2 = (i, c) => { let s = 0; for (let k = 0; k < 4; k++) s += (S[i * 4 + k] - c[k]) ** 2; return s; };
+    const K = 5, cen = [Array.from(S.subarray(((gh >> 1) * gw + (gw >> 1)) * 4, ((gh >> 1) * gw + (gw >> 1)) * 4 + 4))];
+    while (cen.length < K) { let best = 0, bd = -1; for (let i = 0; i < n; i += 2) { let d = Infinity; for (const c of cen) d = Math.min(d, d2(i, c)); if (d > bd) { bd = d; best = i; } } if (bd < 25) break; cen.push(Array.from(S.subarray(best * 4, best * 4 + 4))); }
+    const as = new Int32Array(n);
+    for (let it = 0; it < 12; it++) {
+      const sum = cen.map(() => [0, 0, 0, 0, 0]);
+      for (let i = 0; i < n; i++) { let b = 0, bd = Infinity; for (let c = 0; c < cen.length; c++) { const d = d2(i, cen[c]); if (d < bd) { bd = d; b = c; } } as[i] = b; for (let k = 0; k < 4; k++) sum[b][k] += S[i * 4 + k]; sum[b][4]++; }
+      cen.forEach((c, j) => { if (sum[j][4]) for (let k = 0; k < 4; k++) c[k] = sum[j][k] / sum[j][4]; });
+    }
+    // Gruppe, die die Bildmitte am stärksten füllt und den Rand am wenigsten
+    const score = cen.map(() => 0);
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+      const dx = (x + 0.5) / gw - 0.5, dy = (y + 0.5) / gh - 0.5, r = Math.sqrt(dx * dx + dy * dy);
+      const edge = x === 0 || y === 0 || x === gw - 1 || y === gh - 1;
+      score[as[y * gw + x]] += r < 0.22 ? 1 : edge ? -0.6 : 0;
+    }
+    const land = score.indexOf(Math.max.apply(null, score));
+    const cells = new Uint8Array(n); for (let i = 0; i < n; i++) cells[i] = as[i] === land ? 1 : 0;
+    // nur große zusammenhängende Flächen, Löcher füllen
+    G.cleanup(cells, gw, gh, Math.max(minSize || 0, Math.round(n * 0.02)));
+    const water = G.label(cells, gw, gh, 0);
+    for (const c of water.comps) if (!c.border) for (let i = 0; i < n; i++) if (water.labels[i] === c.id) cells[i] = 1;
+    return cells;
+  };
+
   AV.Grid = G;
 })(window.AV);

@@ -544,12 +544,12 @@
         }
       }
     };
-    const ready = sc.land.length > 0;
+    const ready = sc.land.length > 0 || sc.auto;
     const sw = (arr, kind) => arr.map((s, i) => '<button class="swatch" style="background:rgb(' + s.rgb.join(',') + ');color:#fff;font-weight:800;font-size:12px;text-shadow:0 1px 2px #000" data-act="rmSample" data-k="' + kind + '" data-i="' + i + '" aria-label="Farbe entfernen">' + (kind === 'hs' ? s.level : '') + '</button>').join('');
     return {
       title: 'Spielfläche scannen', parent: 'world',
       html: '<div class="seg" style="margin-bottom:10px">' + [['land', '👆 Land'], ['water', '👆 Wasser'], ['bland', '🖌️ Land'], ['bwater', '🖌️ Wasser'], ['height', '⛰️ Höhe']].map(([k, l]) => '<button data-act="smode" data-k="' + k + '" class="' + (sc.mode === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
-        (sc.auto ? '<div class="card hl" style="margin-bottom:10px;padding:10px 12px"><b>✨ Automatisch erkannt</b><div class="small muted">' + (sc.hs.length ? 'Wasser, Land und Höhen' : 'Wasser und Land') + ' sind ein Vorschlag aus den Farben im Foto. Falsche Stellen mit dem 🖌️-Pinsel übermalen. Eine Höhenfarbe antippen, um die Stufe zu ändern.</div><div class="row" style="margin-top:8px;gap:6px"><button class="btn sm" data-act="sauto">🔄 Neu erkennen</button>' + (sc.hs.length ? '<button class="btn sm ghost" data-act="snoh">Ohne Höhen</button>' : '') + '</div></div>' : '') +
+        (sc.auto ? '<div class="card hl" style="margin-bottom:10px;padding:10px 12px"><b>✨ Automatisch erkannt</b><div class="small muted">Die Fläche in der Bildmitte (Teppich) ist Land, alles andere Wasser. Falsche Stellen mit dem 🖌️-Pinsel übermalen. Für Höhen unter „⛰️ Höhe“ Farben antippen. Antippen unter „👆 Land/Wasser“ schaltet auf die alte Farberkennung um.</div><div class="row" style="margin-top:8px;gap:6px"><button class="btn sm" data-act="sauto">🔄 Neu erkennen</button>' + (sc.hs.length ? '<button class="btn sm ghost" data-act="snoh">Ohne Höhen</button>' : '') + '</div></div>' : '') +
         '<p class="small" style="margin:0 0 8px;color:#cfd3f5" data-hint></p>' +
         '<div class="scanstage"><canvas></canvas></div>' +
         '<div class="row" style="margin:10px 0"><span class="small muted">Land:</span><div class="row wrap" style="gap:6px">' + (sw(sc.land, 'land') || '<span class="small muted">–</span>') + '</div><span class="small muted" style="margin-left:8px">Wasser:</span><div class="row wrap" style="gap:6px">' + (sw(sc.water, 'water') || '<span class="small muted">–</span>') + '</div></div>' +
@@ -584,9 +584,7 @@
   };
   /* Automatik: Farbgruppen bilden, Wasser/Land und Höhen vorschlagen */
   function autoDetect() {
-    const sug = G.autoSuggest(G.autoGroups(sc.rgba, sc.iw, sc.ih, 6));
-    if (!sug) { sc.auto = false; return false; }
-    sc.land = sug.land; sc.water = sug.water; sc.hs = sug.heights; sc.threshold = 40; sc.auto = true; sc.mode = 'bland';
+    sc.land = []; sc.water = []; sc.auto = true; sc.mode = 'bland';
     return true;
   }
   function hint() {
@@ -606,15 +604,15 @@
       const aspect = sc.iw / sc.ih;
       sc.gw = aspect >= 1 ? sc.detail : Math.max(10, Math.round(sc.detail * aspect));
       sc.gh = aspect >= 1 ? Math.max(10, Math.round(sc.detail / aspect)) : sc.detail;
-      if (!sc.land.length) { sc.cells = null; sc.islands = 0; }
+      if (!sc.land.length && !sc.auto) { sc.cells = null; sc.islands = 0; }
       else {
-        sc.cells = G.classify(sc.rgba, sc.iw, sc.ih, { landSamples: sc.land.map((s) => s.lab), waterSamples: sc.water.map((s) => s.lab), threshold: sc.threshold, gridW: sc.gw, gridH: sc.gh, minSize: sc.minSize, strokes: sc.strokes });
+        sc.cells = sc.auto ? ((c) => { G.applyStrokes(c, sc.gw, sc.gh, sc.strokes); return c; })(G.autoMap(sc.rgba, sc.iw, sc.ih, sc.gw, sc.gh, sc.minSize)) : G.classify(sc.rgba, sc.iw, sc.ih, { landSamples: sc.land.map((s) => s.lab), waterSamples: sc.water.map((s) => s.lab), threshold: sc.threshold, gridW: sc.gw, gridH: sc.gh, minSize: sc.minSize, strokes: sc.strokes });
         sc.islands = G.label(sc.cells, sc.gw, sc.gh).comps.filter((c) => c.size >= G.MIN_ISLAND).length;
         sc.heights = sc.hs.length ? G.heightsFromPhoto(sc.rgba, sc.iw, sc.ih, sc.gw, sc.gh, sc.cells, sc.hs, sc.threshold) : null;
       }
       overlay = null;
       const res = U.$('[data-res]');
-      if (res) res.innerHTML = sc.cells ? '<b>' + sc.islands + '</b> Insel' + (sc.islands === 1 ? '' : 'n') + ' erkannt · Raster ' + sc.gw + ' × ' + sc.gh + (sc.water.length ? '' : '<br><span class="small muted">Tipp: Wasserfarbe antippen verbessert die Trennung.</span>') : 'Tippe zuerst auf eine Land-Fläche (Teppich).';
+      if (res) res.innerHTML = sc.cells ? '<b>' + sc.islands + '</b> Insel' + (sc.islands === 1 ? '' : 'n') + ' erkannt · Raster ' + sc.gw + ' × ' + sc.gh + (sc.water.length || sc.auto ? '' : '<br><span class="small muted">Tipp: Wasserfarbe antippen verbessert die Trennung.</span>') : 'Tippe zuerst auf eine Land-Fläche (Teppich).';
       draw();
       return performance.now() - t0;
     };
@@ -654,6 +652,7 @@
           });
           return;
         }
+        if (sc.auto) { sc.auto = false; sc.strokes = []; UI.toast('Manuelle Erkennung: Farben antippen'); }
         sc[sc.mode].push({ rgb, lab: G.toLab(rgb[0], rgb[1], rgb[2]) });
         if (sc.mode === 'land' && sc.land.length === 1 && !sc.water.length) UI.toast('Gut! Jetzt „👆 Wasser“ wählen und den Boden antippen.');
         UI.render(true); return;
