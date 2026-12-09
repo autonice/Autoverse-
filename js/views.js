@@ -512,7 +512,8 @@
         shopBuy: () => { const pr = C.landOnSale(kind, id); s.close(); if (pr) UI.buySheet(pr); },
         buy: (b) => UI.once(b, () => UI.tryForm(s.el, () => { const buyer = UI.pickVal(s.el, 'buyer'); const tx = C.buyLand(kind, id, buyer, U.uid('k')); UI.toast(it.name + ' gekauft', { action: 'Rückgängig', onAction: () => UI.run(() => C.reverse(tx.id), 'Kauf storniert') }); draw(); return false; })),
         owner: (b) => UI.once(b, () => UI.tryForm(s.el, () => { C.setLandOwner(kind, id, UI.pickVal(s.el, 'owner'), U.uid('k')); UI.toast('Besitzer geändert'); draw(); return false; })),
-        show: () => { s.close(); UI.mapFocus = kind === 'island' ? { x: it.ax, y: it.ay } : { x: it.x + it.w / 2, y: it.y + it.h / 2 }; UI.go('world'); },
+        show: () => { s.close(); const c = C.landCenter(C.landItem(kind, id)); UI.mapFocus = { x: c[0], y: c[1] }; UI.go('world'); },
+        shapeEdit: (b) => { s.close(); UI.mapEdit = { mode: b.dataset.mode, id }; UI.mapFocus = null; if (location.hash === '#world') UI.render(); else UI.go('world'); },
         del: async () => { s.close(); if (await UI.confirm({ title: it.name + ' löschen?', text: kind === 'plot' ? 'Das Grundstück wird von der Karte entfernt.' : 'Der Inseleintrag wird entfernt.', ok: 'Löschen', danger: true })) UI.run(() => C.deleteLand(kind, id), 'Gelöscht'); }
       }
     });
@@ -521,15 +522,16 @@
       const owner = cur.ownerId ? C.player(cur.ownerId) : null;
       const canBuy = !owner, onSale = C.landOnSale(kind, id);
       U.$('[data-b]', s.el).innerHTML =
-        '<div class="summary"><div class="line"><span>Besitzer</span><b>' + esc(owner ? owner.name : 'Bank (frei)') + '</b></div><div class="line"><span>Größe</span><b>' + C.landSize(cur) + ' Felder</b></div><div class="line"><span>Wert / Preis</span><b>' + U.money(C.landValue(cur)) + '</b></div>' +
-        (kind === 'plot' ? '<div class="line"><span>Liegt auf</span><b>' + esc(((C.islandAt(cur.x + cur.w / 2, cur.y + cur.h / 2)) || { name: 'Wasser' }).name) + '</b></div>' : '') + '</div>' +
+        '<div class="summary"><div class="line"><span>Besitzer</span><b>' + esc(owner ? owner.name : 'Bank (frei)') + '</b></div><div class="line"><span>Fläche</span><b>' + esc(C.areaText(cur)) + '</b></div><div class="line"><span>Wert / Preis</span><b>' + U.money(C.landValue(cur)) + '</b></div>' +
+        (kind === 'plot' ? '<div class="line"><span>Liegt auf</span><b>' + esc((C.islandAt.apply(null, C.landCenter(cur)) || { name: 'Wasser' }).name) + '</b></div>' : '') + '</div>' +
+        (kind === 'plot' ? '<div class="grid3" style="margin-top:10px"><button class="btn sm" data-act="shapeEdit" data-mode="edit">✏️ Grenzen</button><button class="btn sm" data-act="shapeEdit" data-mode="split">✂️ Teilen</button><button class="btn sm" data-act="shapeEdit" data-mode="merge">🔗 Verbinden</button></div>' : '') +
         (cur.lost ? '<p class="small" style="color:var(--warn)">Diese Insel ist auf der Karte nicht mehr vorhanden (Land entfernt). Besitz und Name bleiben gespeichert.</p>' : '') +
         '<div class="err"></div>' +
         (canBuy && C.players().length ? '<div class="card" style="margin-top:12px"><b>' + (owner ? 'Von ' + esc(owner.name) + ' kaufen' : 'Von der Bank kaufen') + '</b><label class="f" style="margin-top:8px"><span>Käufer</span></label>' + UI.playerChips('buyer', ap && (!owner || ap.id !== owner.id) ? ap.id : null, { exclude: owner ? [owner.id] : [], balance: true }) + '<button class="btn pri block" style="margin-top:12px" data-act="buy">Für ' + U.money(C.landValue(cur)) + ' kaufen</button></div>' : '') +
         (owner && onSale && (!ap || ap.id !== owner.id) ? '<button class="btn pri block" style="margin-top:10px" data-act="shopBuy">🛒 Im Shop von ' + esc(owner.name) + ' kaufen (' + U.money(C.unitPrice(onSale)) + ')</button>' : '') +
         (owner ? '<button class="btn block" style="margin-top:10px" data-act="sale">' + (onSale ? '🏷️ Shop-Angebot bearbeiten' : '🏷️ Im Shop anbieten') + '</button>' : '') +
         '<div class="card" style="margin-top:12px"><label class="f"><span>Name</span><input class="in" name="name" value="' + esc(cur.name) + '" maxlength="40"></label>' +
-        '<label class="f"><span>Eigener Preis (leer = automatisch ' + U.money(C.landSize(cur) * C.state.settings.landPricePerCell) + ')</span><input class="in" name="price" inputmode="numeric" value="' + (cur.price != null ? esc(U.num(cur.price)) : '') + '"></label><button class="btn block" data-act="save">Speichern</button></div>' +
+        '<label class="f"><span>Eigener Preis (leer = automatisch nach Fläche ' + U.money(C.landSize(cur) * C.state.settings.landPricePerCell) + ')</span><input class="in" name="price" inputmode="numeric" value="' + (cur.price != null ? esc(U.num(cur.price)) : '') + '"></label><button class="btn block" data-act="save">Speichern</button></div>' +
         '<details class="card"><summary style="cursor:pointer;font-weight:700">Besitzer direkt ändern (Spielleiter)</summary><p class="small muted">Ohne Geld. Wird im Verlauf protokolliert.</p>' + UI.playerChips('owner', cur.ownerId, { bank: 'Niemand' }) + '<button class="btn block" style="margin-top:10px" data-act="owner">Übernehmen</button></details>' +
         '<div class="btnrow"><button class="btn ghost" data-act="show">🗺️ Auf Karte zeigen</button>' + (kind === 'plot' || cur.lost ? '<button class="btn danger" data-act="del">Löschen</button>' : '') + '</div>';
       UI.bindPicks(s.el);
@@ -706,7 +708,8 @@
         '<div class="card"><h3>🔧 Werkstatt</h3><label class="f" style="margin-top:10px"><span>Reparaturkosten je 1 % Schaden (in % des Fahrzeugwerts)</span><input class="in" data-s="repairPct" inputmode="decimal" value="' + String(st.repairPct).replace('.', ',') + '"></label>' +
         '<div class="grid2">' + ['armor', 'speed', 'power', 'ability'].map((k) => '<label class="f"><span>' + esc(C.UPGRADE_NAMES[k]) + ' (Basis €)</span><input class="in" data-u="' + k + '" inputmode="numeric" value="' + U.num(st.upgradeCost[k]) + '"></label>').join('') + '</div>' +
         '<p class="small muted">Kosten steigen mit jeder Stufe (Basis × Stufe).</p><label class="f"><span>Wertsteigerung durch Verbesserungen (% der Kosten)</span><input class="in" data-s="upgradeValuePct" inputmode="numeric" value="' + st.upgradeValuePct + '"></label></div>' +
-        '<div class="card"><h3>🏝️ Grundstücke</h3><label class="f" style="margin-top:10px"><span>Standardpreis pro Kartenfeld (€)</span><input class="in" data-s="landPricePerCell" inputmode="numeric" value="' + U.num(st.landPricePerCell) + '"></label></div>' +
+        '<div class="card"><h3>🏝️ Grundstücke</h3><label class="f" style="margin-top:10px"><span>Standardpreis pro Kartenfeld (€)</span><input class="in" data-s="landPricePerCell" inputmode="numeric" value="' + U.num(st.landPricePerCell) + '"></label>' +
+          '<label class="f"><span>Maßstab: 1 Kartenfeld = … cm in echt (leer = nur Felder)</span><input class="in" data-cm inputmode="decimal" value="' + (st.cellCm ? String(st.cellCm).replace('.', ',') : '') + '" placeholder="z. B. 5"></label></div>' +
         '<div class="card"><h3>🌋 Naturkatastrophen</h3><label class="switch"><span>Ereignisse aktiv</span><input type="checkbox" data-b="eventsEnabled"' + (st.eventsEnabled ? ' checked' : '') + '></label>' +
         '<label class="f"><span>Stärke der Geld-Auswirkungen: <b data-esv>' + st.eventScale + ' %</b></span><input type="range" min="0" max="300" step="10" data-s="eventScale" value="' + st.eventScale + '"></label>' +
         '<div class="small muted" style="margin-bottom:6px">Beim Zufall erlaubt:</div><div class="chips">' + D.EVENTS.map((e) => '<button data-act="evToggle" data-k="' + e.key + '" class="' + (st.eventToggles[e.key] !== false ? 'on' : '') + '">' + e.icon + ' ' + esc(e.name) + '</button>').join('') + '</div></div>' +
@@ -719,6 +722,7 @@
           if (v == null) { UI.toast('Ungültiger Wert', { bad: true }); return; }
           C.updateSettings((st2) => { st2[k] = v; }); UI.toast('Gespeichert');
         }));
+        const cm = U.$('[data-cm]', el); cm.addEventListener('change', () => { const t = cm.value.trim(); const v = t === '' ? null : parseFloat(t.replace(',', '.')); if (v !== null && !(v > 0 && v < 1000)) return UI.toast('Ungültiger Wert', { bad: true }); C.updateSettings((st2) => { st2.cellCm = v; }); UI.toast('Gespeichert'); });
         const es = U.$('[data-s=eventScale]', el); es.addEventListener('input', () => { U.$('[data-esv]', el).textContent = es.value + ' %'; });
         U.$$('[data-r]', el).forEach((inp) => inp.addEventListener('change', () => {
           const i = Number(inp.dataset.r), f = inp.dataset.f, v = num(inp.value, f === 'prob');

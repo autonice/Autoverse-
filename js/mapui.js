@@ -1,7 +1,7 @@
 /* AutoVerse – Weltkarten-Scanner und -Editor */
 (function (AV) {
   'use strict';
-  const U = AV.U, C = AV.C, D = AV.D, G = AV.Grid, UI = AV.UI, esc = U.esc;
+  const U = AV.U, C = AV.C, D = AV.D, G = AV.Grid, P = AV.Geo, UI = AV.UI, esc = U.esc;
   const V = UI.views;
 
   const COL = { deep: [24, 74, 150], shallow: [52, 130, 214], sand: [226, 208, 140], land: [63, 174, 90] };
@@ -70,6 +70,12 @@
     }
     const place = UI.pendingPlacement;
     const tool = (ed && ed.tool) || 'move';
+    const me = UI.mapEdit && C.landItem('plot', UI.mapEdit.id) ? UI.mapEdit : (UI.mapEdit = null);
+    const shape = (ed && ed.shape) || 'free';
+    const SHAPES = [['free', '✏️ Frei'], ['rect', '▭ Eckig'], ['oval', '◯ Rund'], ['poly', '⬠ Punkte']];
+    const editBar = me ? (me.mode === 'edit'
+      ? '<div class="mapopt" style="bottom:82px">Ecken ziehen · ＋ antippen fügt Ecke ein · Ecke antippen zum Löschen</div><div class="maptools" style="justify-content:space-between"><button data-act="meCancel" style="flex:1"><span class="e">✕</span>Abbrechen</button><button data-act="meDel" data-medel style="flex:1" disabled><span class="e">🗑️</span>Ecke löschen</button><button data-act="meOk" class="on" style="flex:1.4"><span class="e">✓</span>Fertig</button></div>'
+      : '<div class="mapopt" style="bottom:82px">' + (me.mode === 'split' ? '✂️ Ziehe eine Linie quer durch „' + esc(C.landItem('plot', me.id).name) + '“' : '🔗 Tippe das Nachbar-Grundstück an, das dazukommen soll') + '</div><div class="maptools"><button data-act="meCancel" style="flex:1"><span class="e">✕</span>Abbrechen</button></div>') : '';
     return {
       title: place ? 'Neues Gebiet platzieren' : 'Weltkarte', full: true,
       html: '<div class="mapwrap"><canvas></canvas>' +
@@ -77,16 +83,25 @@
           : '<button class="btn sm" data-go="scanmap">📸 Foto</button><button class="btn sm" data-go="lands">📋 Gebiete</button><button class="btn sm" data-act="undo" ' + (undoStack.length ? '' : 'disabled') + '>↶</button>') +
         '<span class="grow"></span><button class="btn sm" data-act="zin" aria-label="Hineinzoomen">＋</button><button class="btn sm" data-act="zout" aria-label="Herauszoomen">－</button><button class="btn sm" data-act="fit" aria-label="Ganze Karte">⤢</button></div>' +
         '<div class="maptop" style="top:58px" data-legend></div>' +
-        (place ? '<div class="mapopt" style="bottom:72px;flex-wrap:wrap"><span>Größe</span><input type="range" min="0.2" max="3" step="0.05" value="' + place.scale + '" data-scale class="grow"><b data-sv>' + Math.round(place.scale * 100) + ' %</b></div>' +
+        (me ? editBar : place ? '<div class="mapopt" style="bottom:72px;flex-wrap:wrap"><span>Größe</span><input type="range" min="0.2" max="3" step="0.05" value="' + place.scale + '" data-scale class="grow"><b data-sv>' + Math.round(place.scale * 100) + ' %</b></div>' +
           '<div class="maptools" style="justify-content:space-between"><button data-act="placeCancel" style="flex:1"><span class="e">✕</span>Abbrechen</button><button data-act="placeOk" class="on" style="flex:2"><span class="e">✓</span>Hier einfügen</button></div>'
-          : '<div class="mapopt" data-opt' + (['land', 'water', 'island'].includes(tool) ? '' : ' hidden') + '><span>Pinsel</span><input type="range" min="0.5" max="8" step="0.5" value="' + ((ed && ed.brush) || 2) + '" data-brush class="grow"></div>' +
+          : '<div class="mapopt" data-shapes' + (tool === 'plot' ? '' : ' hidden') + ' style="gap:6px;padding:6px;overflow-x:auto">' + SHAPES.map(([k, l]) => '<button class="btn sm' + (shape === k ? ' pri' : '') + '" data-act="shape" data-k="' + k + '" style="flex:none">' + l + '</button>').join('') + '</div>' +
+            '<div class="mapopt" data-polybar hidden style="bottom:136px;gap:6px;padding:6px"><span class="grow small" data-polyinfo></span><button class="btn sm" data-act="polyBack">↶ Ecke</button><button class="btn sm" data-act="polyCancel">✕</button><button class="btn sm pri" data-act="polyOk">✓ Fertig</button></div>' +
+            '<div class="mapopt" data-opt' + (['land', 'water', 'island'].includes(tool) ? '' : ' hidden') + '><span>Pinsel</span><input type="range" min="0.5" max="8" step="0.5" value="' + ((ed && ed.brush) || 2) + '" data-brush class="grow"></div>' +
             '<div class="maptools">' + TOOLS.map(([k, e, l]) => '<button data-act="tool" data-k="' + k + '" class="' + (tool === k ? 'on' : '') + '"><span class="e">' + e + '</span>' + l + '</button>').join('') + '</div>') +
         '</div>',
       mount: (el) => mountEditor(el),
       unmount: () => { if (ed) { ed.dead = true; window.removeEventListener('resize', ed.onResize); if (ed.ro) ed.ro.disconnect(); } },
       onChange: () => { if (ed) { ed.terrainKey = null; ed.draw(); const u = U.$('[data-act=undo]'); if (u) u.disabled = !undoStack.length; drawLegend(); } },
       acts: {
-        tool: (t) => { ed.tool = t.dataset.k; U.$$('.maptools button').forEach((b) => b.classList.toggle('on', b === t)); const o = U.$('[data-opt]'); if (o) o.hidden = !['land', 'water', 'island'].includes(ed.tool); },
+        tool: (t) => { ed.tool = t.dataset.k; ed.poly = null; U.$$('.maptools button').forEach((b) => b.classList.toggle('on', b === t)); const o = U.$('[data-opt]'); if (o) o.hidden = !['land', 'water', 'island'].includes(ed.tool); const sh = U.$('[data-shapes]'); if (sh) sh.hidden = ed.tool !== 'plot'; ed.bars(); ed.draw(); },
+        shape: (t) => { ed.shape = t.dataset.k; ed.poly = null; U.$$('[data-shapes] button').forEach((b) => b.classList.toggle('pri', b === t)); ed.bars(); ed.draw(); UI.toast({ free: 'Mit dem Finger die Grenze nachfahren', rect: 'Rechteck aufziehen', oval: 'Kreis oder Oval aufziehen', poly: 'Ecken nacheinander antippen' }[ed.shape]); },
+        polyBack: () => { if (ed.poly) { ed.poly.pop(); if (!ed.poly.length) ed.poly = null; ed.bars(); ed.draw(); } },
+        polyCancel: () => { ed.poly = null; ed.bars(); ed.draw(); },
+        polyOk: () => { if (ed.poly && ed.poly.length >= 3) { const pts = ed.poly; ed.poly = null; ed.bars(); ed.createPlot(pts); } else UI.toast('Mindestens 3 Ecken antippen', { bad: true }); },
+        meCancel: () => { UI.mapEdit = null; if (ed) ed.edit = null; UI.render(); },
+        meDel: () => { const e = ed && ed.edit; if (!e || e.sel == null) return; if (e.pts.length <= 3) return UI.toast('Mindestens 3 Ecken nötig', { bad: true }); e.pts.splice(e.sel, 1); e.sel = null; ed.bars(); ed.draw(); },
+        meOk: () => { const e = ed && ed.edit; if (!e) return; pushUndo(); const r = UI.run(() => C.setPlotShape(e.id, e.pts)); if (r) { UI.mapEdit = null; ed.edit = null; warnOverlap(r); UI.toast('Grenzen gespeichert · ' + C.areaText(r)); UI.render(); } else undoStack.pop(); },
         zin: () => ed.zoomAt(ed.cw / 2, ed.ch / 2, 1.4), zout: () => ed.zoomAt(ed.cw / 2, ed.ch / 2, 1 / 1.4), fit: () => { ed.fit(); ed.draw(); },
         undo: () => undo(),
         placeCancel: () => { UI.pendingPlacement = null; UI.render(); },
@@ -104,6 +119,10 @@
     };
   };
 
+  function warnOverlap(p) {
+    const ov = C.plotOverlaps(p.pts, [p.id]);
+    if (ov.length) setTimeout(() => UI.toast('⚠️ Überschneidet sich mit ' + ov.map((o) => o.plot.name + ' (≈ ' + Math.round(o.area) + ' Felder)').join(', '), { bad: true, ms: 5000 }), 900);
+  }
   function pushUndo() { undoStack.push(JSON.stringify(C.state.map)); if (undoStack.length > 25) undoStack.shift(); }
   function undo() {
     const snap = undoStack.pop(); if (!snap) return;
@@ -130,7 +149,7 @@
   function mountEditor(el) {
     const wrap = U.$('.mapwrap', el), cv = U.$('canvas', wrap), ctx = cv.getContext('2d');
     const prev = ed;
-    ed = { tool: prev ? prev.tool : 'move', brush: prev ? prev.brush : 2, s: prev ? prev.s : 0, ox: prev ? prev.ox : 0, oy: prev ? prev.oy : 0, terrain: null, terrainKey: null, work: null, dead: false };
+    ed = { shape: prev ? prev.shape : 'free', poly: null, edit: null, tool: prev ? prev.tool : 'move', brush: prev ? prev.brush : 2, s: prev ? prev.s : 0, ox: prev ? prev.ox : 0, oy: prev ? prev.oy : 0, terrain: null, terrainKey: null, work: null, dead: false };
     const m = () => C.state.map;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const resize = () => { const r = wrap.getBoundingClientRect(); ed.cw = r.width; ed.ch = r.height; cv.width = r.width * dpr; cv.height = r.height * dpr; };
@@ -139,7 +158,7 @@
     const initView = () => {
       if (ready || !ed.cw || !ed.ch) return; ready = true;
       if (!ed.s) ed.fit();
-      if (UI.mapFocus) { const f = UI.mapFocus; UI.mapFocus = null; ed.s = Math.max(ed.s, 10); ed.ox = ed.cw / 2 - f.x * ed.s; ed.oy = ed.ch / 2 - f.y * ed.s; }
+      if (UI.mapFocus) { const f = UI.mapFocus; UI.mapFocus = null; ed.s = f.fitW ? U.clamp(Math.min(ed.cw / (f.fitW * 1.6), (ed.ch - 200) / (f.fitH * 1.6)), 2, 60) : Math.max(ed.s, 10); ed.ox = ed.cw / 2 - f.x * ed.s; ed.oy = ed.ch / 2 - f.y * ed.s; }
       initPlace();
     };
     ed.onResize = () => { resize(); initView(); ed.draw(); };
@@ -152,6 +171,20 @@
     if (place) { const sc = U.$('[data-scale]', el); sc.addEventListener('input', () => { place.scale = Number(sc.value); U.$('[data-sv]', el).textContent = Math.round(place.scale * 100) + ' %'; ed.ghost = null; ed.draw(); }); }
     const br = U.$('[data-brush]', el); if (br) br.addEventListener('input', () => { ed.brush = Number(br.value); });
     drawLegend();
+    const me = UI.mapEdit;
+    if (me && me.mode === 'edit') { const pl = C.landItem('plot', me.id); ed.edit = { id: me.id, pts: pl.pts.map((q) => q.slice()), sel: null }; }
+    if (me && !UI.mapFocus) { const pl = C.landItem('plot', me.id); if (pl) { const c = C.landCenter(pl); UI.mapFocus = { x: c[0], y: c[1], fitW: pl.w, fitH: pl.h }; ready = false; initView(); } }
+    UI.mapView = () => (ed && !ed.dead ? { s: ed.s, ox: ed.ox, oy: ed.oy } : null); // für Tests und Positionsangaben
+    ed.bars = () => {
+      const pb = U.$('[data-polybar]', el); if (pb) { pb.hidden = !ed.poly; const inf = U.$('[data-polyinfo]', el); if (inf && ed.poly) inf.textContent = ed.poly.length + ' Ecken' + (ed.poly.length >= 3 ? ' · ≈ ' + Math.round(P.area(ed.poly)) + ' Felder' : ''); }
+      const d = U.$('[data-medel]', el); if (d) d.disabled = !(ed.edit && ed.edit.sel != null);
+    };
+    ed.createPlot = (pts) => {
+      pushUndo();
+      const p = UI.run(() => C.addPlotShape(pts));
+      if (!p) { undoStack.pop(); ed.draw(); return; }
+      UI.toast(p.name + ' · ' + C.areaText(p)); warnOverlap(p); UI.landSheet('plot', p.id);
+    };
 
     const toWorld = (sx, sy) => [(sx - ed.ox) / ed.s, (sy - ed.oy) / ed.s];
     const landColorFn = () => {
@@ -179,13 +212,37 @@
       ctx.drawImage(ed.terrain.canvas, ed.ox, ed.oy, mm.w * s, mm.h * s);
       ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 1; ctx.strokeRect(ed.ox, ed.oy, mm.w * s, mm.h * s);
       // Grundstücke
+      const poly = (pts) => { ctx.beginPath(); pts.forEach(([x, y], i) => { const sx = ed.ox + x * s, sy = ed.oy + y * s; if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); }); ctx.closePath(); };
+      const me = UI.mapEdit;
       mm.plots.forEach((p) => {
         const o = p.ownerId ? C.player(p.ownerId) : null;
-        const x = ed.ox + p.x * s, y = ed.oy + p.y * s, w = p.w * s, h = p.h * s;
-        ctx.fillStyle = o ? o.color + '66' : 'rgba(255,255,255,.12)'; ctx.fillRect(x, y, w, h);
-        ctx.setLineDash([6, 4]); ctx.strokeStyle = o ? o.color : 'rgba(255,255,255,.8)'; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
-        if (w > 50 && h > 16) { ctx.font = '600 11px system-ui'; ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(p.name + (C.landOnSale('plot', p.id) ? ' 🏷️' : ''), x + 4, y + 3, w - 8); }
+        const editing = ed.edit && ed.edit.id === p.id, focus = me && me.id === p.id;
+        const pts = editing ? ed.edit.pts : p.pts;
+        poly(pts);
+        ctx.fillStyle = o ? o.color + '66' : 'rgba(255,255,255,.12)'; ctx.fill();
+        ctx.setLineDash(focus ? [] : [6, 4]); ctx.strokeStyle = focus ? '#ffd43b' : o ? o.color : 'rgba(255,255,255,.8)'; ctx.lineWidth = focus ? 3 : 2; ctx.stroke(); ctx.setLineDash([]);
+        const w = p.w * s, h = p.h * s;
+        if (w > 50 && h > 16 && !editing) { const [cx, cy] = C.landCenter(p); ctx.font = '600 11px system-ui'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(p.name + (C.landOnSale('plot', p.id) ? ' 🏷️' : ''), ed.ox + cx * s, ed.oy + cy * s, w - 8); }
       });
+      // Grenzpunkte beim Bearbeiten
+      if (ed.edit) {
+        const e = ed.edit;
+        e.pts.forEach(([x, y], i) => {
+          const q = e.pts[(i + 1) % e.pts.length], mx = ed.ox + (x + q[0]) / 2 * s, my = ed.oy + (y + q[1]) / 2 * s;
+          ctx.beginPath(); ctx.arc(mx, my, 7, 0, Math.PI * 2); ctx.fillStyle = 'rgba(18,21,40,.85)'; ctx.fill(); ctx.strokeStyle = '#ffd43b'; ctx.lineWidth = 1.5; ctx.stroke();
+          ctx.fillStyle = '#ffd43b'; ctx.font = '700 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('+', mx, my + 0.5);
+        });
+        e.pts.forEach(([x, y], i) => { ctx.beginPath(); ctx.arc(ed.ox + x * s, ed.oy + y * s, i === e.sel ? 11 : 9, 0, Math.PI * 2); ctx.fillStyle = i === e.sel ? '#ff6b6b' : '#ffd43b'; ctx.fill(); ctx.strokeStyle = '#121528'; ctx.lineWidth = 2; ctx.stroke(); });
+      }
+      // Freihand / Ecken / Rund beim Zeichnen
+      const live = ed.free || ed.poly;
+      if (live && live.length) {
+        ctx.beginPath(); live.forEach(([x, y], i) => { const sx = ed.ox + x * s, sy = ed.oy + y * s; if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); });
+        if (live.length > 2) ctx.closePath();
+        ctx.fillStyle = 'rgba(255,212,59,.15)'; ctx.fill(); ctx.strokeStyle = '#ffd43b'; ctx.lineWidth = 2.5; ctx.setLineDash(ed.free ? [] : [6, 4]); ctx.stroke(); ctx.setLineDash([]);
+        if (ed.poly) ed.poly.forEach(([x, y], i) => { ctx.beginPath(); ctx.arc(ed.ox + x * s, ed.oy + y * s, i === 0 ? 10 : 6, 0, Math.PI * 2); ctx.fillStyle = i === 0 ? '#ffd43b' : '#fff'; ctx.fill(); });
+      }
+      if (ed.cut) { ctx.beginPath(); ctx.moveTo(ed.ox + ed.cut[0][0] * s, ed.oy + ed.cut[0][1] * s); ctx.lineTo(ed.ox + ed.cut[1][0] * s, ed.oy + ed.cut[1][1] * s); ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = 3; ctx.setLineDash([10, 6]); ctx.stroke(); ctx.setLineDash([]); }
       // Straßen und Brücken
       mm.lines.concat(ed.liveLine ? [ed.liveLine] : []).forEach((l) => {
         ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -219,7 +276,14 @@
         if (k.label) { ctx.font = '600 11px system-ui'; const tw = ctx.measureText(k.label).width; ctx.fillStyle = 'rgba(10,12,25,.7)'; roundRect(ctx, sx - tw / 2 - 4, sy + fs / 2, tw + 8, 16, 6); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(k.label, sx, sy + fs / 2 + 8); }
       });
       // Rechteck beim Zeichnen
-      if (ed.rect) { const r = ed.rect; ctx.strokeStyle = '#fff'; ctx.setLineDash([5, 4]); ctx.lineWidth = 2; ctx.strokeRect(ed.ox + Math.min(r.x0, r.x1) * s, ed.oy + Math.min(r.y0, r.y1) * s, Math.abs(r.x1 - r.x0) * s, Math.abs(r.y1 - r.y0) * s); ctx.setLineDash([]); }
+      if (ed.rect) {
+        const r = ed.rect, x = ed.ox + Math.min(r.x0, r.x1) * s, y = ed.oy + Math.min(r.y0, r.y1) * s, w = Math.abs(r.x1 - r.x0) * s, h = Math.abs(r.y1 - r.y0) * s;
+        ctx.strokeStyle = '#ffd43b'; ctx.fillStyle = 'rgba(255,212,59,.15)'; ctx.setLineDash([5, 4]); ctx.lineWidth = 2;
+        if (r.oval) { ctx.beginPath(); ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); } else { ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h); }
+        ctx.setLineDash([]);
+        const a = r.oval ? Math.PI * Math.abs(r.x1 - r.x0) * Math.abs(r.y1 - r.y0) / 4 : Math.abs(r.x1 - r.x0) * Math.abs(r.y1 - r.y0);
+        if (a >= 1) { ctx.font = '700 12px system-ui'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('≈ ' + Math.round(a) + ' Felder', x + w / 2, y + h / 2); }
+      }
       // Platzierung
       const p = UI.pendingPlacement;
       if (p) {
@@ -246,10 +310,20 @@
       if (pts.size > 2) return;
       const [sx, sy] = pos(e), [wx, wy] = toWorld(sx, sy);
       gesture = { sx, sy, lx: sx, ly: sy, moved: false, wx, wy };
-      const tool = UI.pendingPlacement ? 'place' : ed.tool;
+      let tool = UI.pendingPlacement ? 'place' : ed.tool;
+      const me = UI.mapEdit;
+      if (me) tool = 'me-' + me.mode;
       gesture.tool = tool;
+      if (tool === 'me-edit') {
+        const e = ed.edit; let best = -1, bd = 22;
+        e.pts.forEach(([x, y], i) => { const d = Math.hypot(ed.ox + x * ed.s - sx, ed.oy + y * ed.s - sy); if (d < bd) { bd = d; best = i; } });
+        if (best >= 0) gesture.vtx = best;
+        else e.pts.forEach(([x, y], i) => { const q = e.pts[(i + 1) % e.pts.length]; const d = Math.hypot(ed.ox + (x + q[0]) / 2 * ed.s - sx, ed.oy + (y + q[1]) / 2 * ed.s - sy); if (d < 16 && gesture.vtx == null) { e.pts.splice(i + 1, 0, [(x + q[0]) / 2, (y + q[1]) / 2]); gesture.vtx = i + 1; gesture.inserted = true; e.sel = null; ed.bars(); ed.draw(); } });
+      }
+      if (tool === 'me-split') ed.cut = [[wx, wy], [wx, wy]];
+      if (tool === 'plot' && ed.shape === 'free') ed.free = [[wx, wy]];
+      if (tool === 'plot' && (ed.shape === 'rect' || ed.shape === 'oval')) ed.rect = ed.shape === 'oval' ? { oval: true, x0: wx, y0: wy, x1: wx, y1: wy } : { x0: Math.round(wx), y0: Math.round(wy), x1: Math.round(wx), y1: Math.round(wy) };
       if (tool === 'land' || tool === 'water') { stroke = { v: tool === 'land' ? 1 : 0, last: [wx, wy] }; ed.work = C.mapCells().slice(); G.paintCircle(ed.work, m().w, m().h, wx, wy, ed.brush, stroke.v); ed.draw(); }
-      if (tool === 'plot') { ed.rect = { x0: Math.round(wx), y0: Math.round(wy), x1: Math.round(wx), y1: Math.round(wy) }; }
       if (tool === 'road' || tool === 'bridge') { ed.liveLine = { type: tool, pts: [[wx, wy]] }; }
     });
     cv.addEventListener('pointermove', (e) => {
@@ -263,13 +337,16 @@
       const [sx, sy] = pos(e), [wx, wy] = toWorld(sx, sy);
       if (Math.hypot(sx - gesture.sx, sy - gesture.sy) > 6) gesture.moved = true;
       const t = gesture.tool;
-      if (t === 'move' || t === 'select' || t === 'erase' || t === 'building' || t === 'marker' || t === 'island') { if (gesture.moved) { ed.ox += sx - gesture.lx; ed.oy += sy - gesture.ly; ed.draw(); } }
+      if (t === 'me-edit' && gesture.vtx != null) { if (gesture.moved) { ed.edit.pts[gesture.vtx] = [Math.round(wx * 10) / 10, Math.round(wy * 10) / 10]; ed.draw(); } }
+      else if (t === 'me-split') { ed.cut[1] = [wx, wy]; ed.draw(); }
+      else if (t === 'plot' && ed.free) { const l = ed.free[ed.free.length - 1]; if (Math.hypot(wx - l[0], wy - l[1]) * ed.s > 4) { ed.free.push([wx, wy]); ed.draw(); } }
+      else if (t === 'move' || t === 'select' || t === 'erase' || t === 'building' || t === 'marker' || t === 'island' || t === 'me-edit' || t === 'me-merge' || (t === 'plot' && ed.shape === 'poly')) { if (gesture.moved) { ed.ox += sx - gesture.lx; ed.oy += sy - gesture.ly; ed.draw(); } }
       else if (t === 'place') { const p = UI.pendingPlacement; p.x += (sx - gesture.lx) / ed.s; p.y += (sy - gesture.ly) / ed.s; ed.draw(); }
       else if (stroke) {
         const [lx, ly] = stroke.last, steps = Math.max(1, Math.ceil(Math.hypot(wx - lx, wy - ly) / Math.max(0.3, ed.brush / 2)));
         for (let k = 1; k <= steps; k++) G.paintCircle(ed.work, m().w, m().h, lx + (wx - lx) * k / steps, ly + (wy - ly) * k / steps, ed.brush, stroke.v);
         stroke.last = [wx, wy]; ed.draw();
-      } else if (ed.rect) { ed.rect.x1 = Math.round(wx); ed.rect.y1 = Math.round(wy); ed.draw(); }
+      } else if (ed.rect) { ed.rect.x1 = ed.rect.oval ? wx : Math.round(wx); ed.rect.y1 = ed.rect.oval ? wy : Math.round(wy); if (ed.rect.oval && e.shiftKey) { const d = Math.max(Math.abs(wx - ed.rect.x0), Math.abs(wy - ed.rect.y0)); ed.rect.x1 = ed.rect.x0 + Math.sign(wx - ed.rect.x0) * d; ed.rect.y1 = ed.rect.y0 + Math.sign(wy - ed.rect.y0) * d; } ed.draw(); }
       else if (ed.liveLine) { const l = ed.liveLine.pts[ed.liveLine.pts.length - 1]; if (Math.hypot(wx - l[0], wy - l[1]) * ed.s > 10) { ed.liveLine.pts.push([wx, wy]); ed.draw(); } }
       gesture.lx = sx; gesture.ly = sy;
     });
@@ -285,7 +362,7 @@
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
     cv.addEventListener('wheel', (e) => { e.preventDefault(); const [sx, sy] = pos(e); ed.zoomAt(sx, sy, e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });
 
-    function cancelStroke() { stroke = null; ed.work = null; ed.rect = null; ed.liveLine = null; ed.draw(); }
+    function cancelStroke() { stroke = null; ed.work = null; ed.rect = null; ed.liveLine = null; ed.free = null; ed.cut = null; ed.draw(); }
     function finish(g) {
       const mm = m(), t = g.tool;
       if (stroke) {
@@ -293,10 +370,48 @@
         pushUndo(); C.setMapCells(mm.w, mm.h, cells); ed.work = null; ed.terrainKey = null; ed.draw();
         return;
       }
+      if (t === 'me-edit') {
+        const e = ed.edit;
+        if (g.vtx != null && !g.moved && !g.inserted) { e.sel = e.sel === g.vtx ? null : g.vtx; }
+        ed.bars(); ed.draw(); return;
+      }
+      if (t === 'me-split') {
+        const [a, b] = ed.cut; ed.cut = null; ed.draw();
+        if (Math.hypot(b[0] - a[0], b[1] - a[1]) * ed.s < 20) return UI.toast('Linie quer durch das Grundstück ziehen');
+        pushUndo();
+        const parts = UI.run(() => C.splitPlot(UI.mapEdit.id, a, b));
+        if (!parts) { undoStack.pop(); return; }
+        UI.mapEdit = null; UI.toast('Geteilt in ' + parts.length + ' Grundstücke: ' + parts.map((x) => C.landSize(x)).join(' + ') + ' Felder', { action: 'Rückgängig', onAction: () => undo() }); UI.render(); return;
+      }
+      if (t === 'me-merge') {
+        if (g.moved) return;
+        const hit = hitTest(g.sx, g.sy, g.wx, g.wy);
+        if (!hit || hit.kind !== 'plot' || hit.obj.id === UI.mapEdit.id) return UI.toast('Bitte ein anderes Grundstück antippen', { bad: true });
+        pushUndo();
+        const r = UI.run(() => C.mergePlots(UI.mapEdit.id, hit.obj.id));
+        if (!r) { undoStack.pop(); return; }
+        UI.mapEdit = null; UI.toast('Zusammengeführt · ' + C.areaText(r), { action: 'Rückgängig', onAction: () => undo() }); UI.render(); return;
+      }
+      if (t === 'plot' && ed.free) {
+        const raw = ed.free; ed.free = null;
+        let len = 0; for (let i = 1; i < raw.length; i++) len += Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]);
+        if (raw.length < 4 || len < 3) { ed.draw(); return UI.toast('Mit dem Finger einmal um das Grundstück herumfahren'); }
+        ed.createPlot(P.simplify(P.smooth(raw, 2), 0.12)); ed.draw(); return;
+      }
+      if (t === 'plot' && ed.shape === 'poly') {
+        if (g.moved) return;
+        ed.poly = ed.poly || [];
+        const first = ed.poly[0];
+        if (first && ed.poly.length >= 3 && Math.hypot(ed.ox + first[0] * ed.s - g.sx, ed.oy + first[1] * ed.s - g.sy) < 18) { const pts = ed.poly; ed.poly = null; ed.bars(); ed.createPlot(pts); return; }
+        ed.poly.push([Math.round(g.wx * 10) / 10, Math.round(g.wy * 10) / 10]); ed.bars(); ed.draw(); return;
+      }
       if (t === 'plot' && ed.rect) {
         const r = ed.rect; ed.rect = null;
-        if (Math.abs(r.x1 - r.x0) >= 1 && Math.abs(r.y1 - r.y0) >= 1) { pushUndo(); const p = UI.run(() => C.addPlot(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0)); if (p) { UI.toast(p.name + ' erstellt'); UI.landSheet('plot', p.id); } }
-        else UI.toast('Zum Zeichnen mit dem Finger ein Rechteck aufziehen');
+        const w = Math.abs(r.x1 - r.x0), h = Math.abs(r.y1 - r.y0);
+        if (w >= 1 && h >= 1) {
+          if (r.oval) ed.createPlot(P.ellipse((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, w / 2, h / 2, Math.round(U.clamp((w + h) * 2, 16, 48))));
+          else ed.createPlot(P.rect(Math.min(r.x0, r.x1), Math.min(r.y0, r.y1), w, h));
+        } else UI.toast(r.oval ? 'Zum Zeichnen einen Kreis aufziehen' : 'Zum Zeichnen mit dem Finger ein Rechteck aufziehen');
         ed.draw(); return;
       }
       if ((t === 'road' || t === 'bridge') && ed.liveLine) {
@@ -336,7 +451,7 @@
         const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy || 1, tt = U.clamp(((sx - ax) * dx + (sy - ay) * dy) / len, 0, 1);
         if (Math.hypot(ax + dx * tt - sx, ay + dy * tt - sy) < Math.max(12, s * 0.8)) return { kind: 'line', obj: l };
       }
-      for (const p of mm.plots.slice().reverse()) if (wx >= p.x && wx <= p.x + p.w && wy >= p.y && wy <= p.y + p.h) return { kind: 'plot', obj: p };
+      for (const p of mm.plots.slice().reverse()) if (P.contains(p.pts, wx, wy)) return { kind: 'plot', obj: p };
       const isl = C.islandAt(wx, wy); if (isl) return { kind: 'island', obj: isl };
       return null;
     }

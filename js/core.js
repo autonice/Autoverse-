@@ -3,7 +3,7 @@
   'use strict';
   const U = AV.U, D = AV.D, DB = AV.DB, G = AV.Grid;
   const C = {};
-  const SCHEMA = 2;
+  const SCHEMA = 3;
 
   class GameError extends Error {}
   C.GameError = GameError;
@@ -27,6 +27,7 @@
     eventToggles: Object.fromEntries(D.EVENTS.map((e) => [e.key, true])),
     eventScale: 100,         // Stärke der vorgeschlagenen Auswirkungen in %
     inflation: true,         // Autopreise steigen mit dem Geld im Spiel
+    cellCm: null,            // Maßstab: 1 Feld = x cm (leer = nur Felder anzeigen)
     dealerSlots: 5,          // Autos, die der Händler gleichzeitig anbietet
     startCars: 2             // Startautos pro Spieler (Einrichtungsassistent)
   });
@@ -75,6 +76,8 @@
         delete it.forSale;
       }));
     }
+    // V2 Phase 2: Grundstücke sind Polygone (Rechtecke werden 4-Eck-Polygone, Fläche bleibt gleich)
+    d.map.plots.forEach((p) => { if (!Array.isArray(p.pts) || p.pts.length < 3) p.pts = AV.Geo.rect(p.x || 0, p.y || 0, p.w || 1, p.h || 1); syncBox(p); });
     d.schema = SCHEMA;
     d.id = d.id || U.uid('s');
     d.created = d.created || Date.now();
@@ -690,7 +693,7 @@
     const m = s.map;
     if (shift && (shift.dx || shift.dy)) {
       m.islands.forEach((i) => { i.ax += shift.dx; i.ay += shift.dy; });
-      m.plots.forEach((p) => { p.x += shift.dx; p.y += shift.dy; });
+      m.plots.forEach((p) => { p.pts = p.pts.map(([x, y]) => [x + shift.dx, y + shift.dy]); syncBox(p); });
       m.markers.forEach((k) => { k.x += shift.dx; k.y += shift.dy; });
       m.lines.forEach((l) => { l.pts = l.pts.map(([x, y]) => [x + shift.dx, y + shift.dy]); });
     }
@@ -705,7 +708,16 @@
 
   C.landItem = (kind, id) => (kind === 'island' ? C.state.map.islands : C.state.map.plots).find((x) => x.id === id);
   C.allLandItems = () => C.state.map.islands.concat(C.state.map.plots);
-  C.landSize = (item) => (item.kind === 'plot' || item.w != null ? item.w * item.h : item.cells || 0);
+  C.landSize = (item) => (item.w != null ? (item.pts ? Math.max(1, Math.round(AV.Geo.area(item.pts))) : item.w * item.h) : item.cells || 0);
+  C.landArea = (item) => (item.w != null && item.pts ? AV.Geo.area(item.pts) : C.landSize(item));
+  /* Fläche als Text, optional mit echtem Maßstab (Einstellungen: 1 Feld = x cm) */
+  C.areaText = (item) => {
+    const a = C.landArea(item), cm = Number(C.state.settings.cellCm) || 0;
+    let t = (Math.round(a * 10) / 10).toLocaleString('de-DE') + ' Felder';
+    if (cm > 0) { const cm2 = a * cm * cm; t += ' · ≈ ' + (cm2 >= 10000 ? (Math.round(cm2 / 100) / 100).toLocaleString('de-DE') + ' m²' : Math.round(cm2).toLocaleString('de-DE') + ' cm²'); }
+    return t;
+  };
+  C.landCenter = (item) => (item.w != null ? (item.pts ? AV.Geo.centroid(item.pts) : [item.x + item.w / 2, item.y + item.h / 2]) : [item.ax + 0.5, item.ay + 0.5]);
   C.landValue = (item) => (item.price != null && item.price !== '' ? Number(item.price) : C.landSize(item) * (C.state.settings.landPricePerCell || 0));
   C.landKind = (item) => (item.w != null ? 'plot' : 'island');
   C.updateLand = (kind, id, patch) => C.mutate(() => {
@@ -728,17 +740,67 @@
     if ((it.ownerId || null) === (ownerId || null)) fail('Keine Änderung.');
     return C.commit({ type: 'owner', key, title: 'Besitzerwechsel: ' + it.name, lands: [{ kind, id, from: it.ownerId || null, to: ownerId || null }] });
   }, { type: 'map' });
-  C.addPlot = (x, y, w, h) => C.mutate((s) => {
-    const m = s.map;
+  C.addPlot = (x, y, w, h) => {
+    const m = C.state.map;
     const x0 = U.clamp(Math.floor(Math.min(x, x + w)), 0, m.w), y0 = U.clamp(Math.floor(Math.min(y, y + h)), 0, m.h);
     const x1 = U.clamp(Math.ceil(Math.max(x, x + w)), 0, m.w), y1 = U.clamp(Math.ceil(Math.max(y, y + h)), 0, m.h);
     if (x1 - x0 < 1 || y1 - y0 < 1) fail('Das Grundstück ist zu klein.');
+    return C.addPlotShape(AV.Geo.rect(x0, y0, x1 - x0, y1 - y0));
+  };
+  function syncBox(p) { const b = AV.Geo.bbox(p.pts); p.x = b.x; p.y = b.y; p.w = b.w; p.h = b.h; }
+  const cleanShape = (pts, m) => {
+    const Geo = AV.Geo;
+    let p = Geo.dedupe(pts.map(([x, y]) => [Number(x), Number(y)]).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y)), 0.05);
+    if (p.length < 3) fail('Das Grundstück braucht mindestens 3 Eckpunkte.');
+    p = Geo.clean(p);
+    p = Geo.round(Geo.clampTo(p, m.w, m.h));
+    if (p.length < 3 || Geo.area(p) < 1) fail('Das Grundstück ist zu klein (mindestens 1 Feld) oder liegt außerhalb der Karte.');
+    return p;
+  };
+  C.addPlotShape = (pts) => C.mutate((s) => {
+    const m = s.map;
+    const shape = cleanShape(pts, m);
     m.plotSeq = (m.plotSeq || 0) + 1;
-    const p = { id: U.uid('g'), name: 'Grundstück ' + m.plotSeq, x: x0, y: y0, w: x1 - x0, h: y1 - y0, ownerId: null, price: null };
-    m.plots.push(p); return p;
+    const p = { id: U.uid('g'), name: 'Grundstück ' + m.plotSeq, pts: shape, ownerId: null, price: null };
+    syncBox(p); m.plots.push(p); return p;
+  }, { type: 'map' });
+  C.setPlotShape = (id, pts) => C.mutate((s) => {
+    const p = s.map.plots.find((x) => x.id === id); if (!p) fail('Grundstück nicht gefunden.');
+    p.pts = cleanShape(pts, s.map); syncBox(p); return p;
+  }, { type: 'map' });
+  /* Überschneidungen mit anderen Grundstücken (nur Warnung, kein Verbot) */
+  C.plotOverlaps = (pts, exceptIds) => C.state.map.plots.filter((p) => !(exceptIds || []).includes(p.id)).map((p) => ({ plot: p, area: AV.Geo.overlap(pts, p.pts) })).filter((o) => o.area >= 0.5);
+  const dropLandProducts = (s, id) => { s.products = s.products.filter((x) => !(x.kind === 'land' && x.ref && x.ref.kind === 'plot' && x.ref.id === id)); };
+  C.splitPlot = (id, a, b) => C.mutate((s) => {
+    const m = s.map, p = m.plots.find((x) => x.id === id); if (!p) fail('Grundstück nicht gefunden.');
+    const parts = AV.Geo.split(p.pts, a, b).filter((q) => q.length >= 3 && AV.Geo.area(q) >= 1);
+    if (parts.length < 2) fail('Die Linie muss ganz durch das Grundstück gehen (beide Teile mindestens 1 Feld).');
+    parts.sort((x, y) => AV.Geo.area(y) - AV.Geo.area(x));
+    const total = parts.reduce((acc, q) => acc + AV.Geo.area(q), 0), price = p.price;
+    dropLandProducts(s, id);
+    const made = [];
+    parts.forEach((q, i) => {
+      const share = price != null ? Math.round(price * AV.Geo.area(q) / total) : null;
+      if (i === 0) { p.pts = AV.Geo.round(q); p.price = share; syncBox(p); made.push(p); return; }
+      const n = { id: U.uid('g'), name: p.name + ' (Teil ' + (i + 1) + ')', pts: AV.Geo.round(q), ownerId: p.ownerId, price: share, named: p.named };
+      syncBox(n); m.plots.push(n); made.push(n);
+    });
+    return made;
+  }, { type: 'map' });
+  C.mergePlots = (idA, idB) => C.mutate((s) => {
+    const m = s.map, a = m.plots.find((x) => x.id === idA), b = m.plots.find((x) => x.id === idB);
+    if (!a || !b || a === b) fail('Bitte zwei verschiedene Grundstücke wählen.');
+    if ((a.ownerId || null) !== (b.ownerId || null)) fail('Zusammenführen geht nur bei Grundstücken mit demselben Besitzer.');
+    const u = AV.Geo.union(a.pts, b.pts);
+    if (!u) fail('Die Grundstücke berühren sich nicht.');
+    a.pts = cleanShape(u, m); syncBox(a);
+    a.price = a.price != null && b.price != null ? a.price + b.price : null;
+    dropLandProducts(s, idA); dropLandProducts(s, idB);
+    m.plots = m.plots.filter((x) => x.id !== idB);
+    return a;
   }, { type: 'map' });
   C.deleteLand = (kind, id) => C.mutate((s) => {
-    if (kind === 'plot') s.map.plots = s.map.plots.filter((p) => p.id !== id);
+    if (kind === 'plot') { s.map.plots = s.map.plots.filter((p) => p.id !== id); dropLandProducts(s, id); }
     else {
       const isl = C.landItem('island', id); if (!isl) return;
       if (!isl.lost) fail('Die Insel ist noch auf der Karte. Entferne zuerst das Land im Editor.');
