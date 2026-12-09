@@ -29,7 +29,7 @@
   UI.navCount = 0;
 
   const NAV = [['home', 'Zentrale'], ['players', 'Spieler'], ['cars', 'Garage'], ['market', 'Markt'], ['world', 'Welt'], ['more', 'Mehr']];
-  const NAV_OF = { player: 'players', car: 'cars', scan: 'cars', auction: 'market', scanmap: 'world', lands: 'world', events: 'more', rules: 'more', powers: 'more', saves: 'more', settings: 'more', work: 'home', setup: 'home' };
+  const NAV_OF = { player: 'players', car: 'cars', scan: 'cars', auction: 'market', scanmap: 'world', lands: 'world', events: 'more', rules: 'more', powers: 'more', saves: 'more', settings: 'more', work: 'home', setup: 'home', world3d: 'world' };
 
   UI.render = (keepScroll) => {
     const { view, param } = UI.parseHash();

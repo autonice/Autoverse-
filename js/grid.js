@@ -162,5 +162,75 @@
     return { w: nw, h: nh, cells: out, dx, dy };
   };
 
+  /* ================= V2 Phase 3: Gelände (Höhenstufen 0–7 je Landfeld) ================= */
+  G.LEVELS = [
+    { name: 'Flachland', color: [108, 196, 106] }, { name: 'Wiese', color: [79, 168, 79] }, { name: 'Hügel', color: [156, 191, 78] }, { name: 'Hochland', color: [201, 180, 88] },
+    { name: 'Bergland', color: [176, 138, 74] }, { name: 'Gebirge', color: [140, 106, 70] }, { name: 'Fels', color: [142, 142, 142] }, { name: 'Gipfel', color: [242, 244, 248] }
+  ];
+  G.MAXH = 7;
+  /* Pinsel: up/down = eine Stufe je Strich, flat = auf Stufe setzen, smooth = an Nachbarn angleichen.
+     touched (Uint8Array) verhindert, dass ein Feld in einem Strich mehrfach verändert wird. */
+  G.heightBrush = (hs, cells, w, h, cx, cy, r, mode, level, touched) => {
+    const src = mode === 'smooth' ? hs.slice() : null;
+    for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(h - 1, Math.ceil(cy + r)); y++) for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(w - 1, Math.ceil(cx + r)); x++) {
+      const i = y * w + x;
+      if (!cells[i] || (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 > r * r || (touched && touched[i])) continue;
+      if (mode === 'up') hs[i] = Math.min(G.MAXH, hs[i] + 1);
+      else if (mode === 'down') hs[i] = Math.max(0, hs[i] - 1);
+      else if (mode === 'flat') hs[i] = level;
+      else if (mode === 'smooth') {
+        let sum = 0, n = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h || !cells[yy * w + xx]) continue; sum += src[yy * w + xx]; n++; }
+        hs[i] = Math.round(sum / n);
+      }
+      if (touched) touched[i] = 1;
+    }
+  };
+  /* Fertige Formen: Berg, Hügel, Tal, Hochplateau */
+  G.stamp = (hs, cells, w, h, cx, cy, r, kind) => {
+    for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(h - 1, Math.ceil(cy + r)); y++) for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(w - 1, Math.ceil(cx + r)); x++) {
+      const i = y * w + x; if (!cells[i]) continue;
+      const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy) / r; if (d > 1) continue;
+      const cur = hs[i];
+      if (kind === 'mountain') hs[i] = Math.max(cur, Math.min(G.MAXH, Math.round(G.MAXH * (1 - d) + 0.45)));
+      else if (kind === 'hill') hs[i] = Math.max(cur, Math.round(3 * (1 - d * d)));
+      else if (kind === 'valley') hs[i] = Math.min(cur, Math.floor(cur * Math.max(0, (d - 0.25) / 0.75)));
+      else if (kind === 'plateau') hs[i] = Math.max(cur, d < 0.75 ? 4 : Math.round(4 * (1 - d) / 0.25));
+    }
+  };
+  /* Höhen an neue Kartengröße/Verschiebung anpassen; Wasserfelder bekommen 0 */
+  G.relayoutHeights = (hs, ow, oh, cells, nw, nh, dx, dy) => {
+    const out = new Uint8Array(nw * nh);
+    if (hs) for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) { const nx = x + (dx || 0), ny = y + (dy || 0); if (nx >= 0 && ny >= 0 && nx < nw && ny < nh) out[ny * nw + nx] = hs[y * ow + x]; }
+    for (let i = 0; i < out.length; i++) if (!cells[i]) out[i] = 0;
+    return out;
+  };
+  /* Höhen eines eingefügten Gebiets übernehmen (passend zu G.merge) */
+  G.mergeHeights = (baseH, bw, bh, r, addH, addCells, aw, ah, ox, oy, scale) => {
+    const out = G.relayoutHeights(baseH, bw, bh, r.cells, r.w, r.h, r.dx, r.dy);
+    if (!addH) return out;
+    const sw = Math.max(1, Math.round(aw * scale)), sh = Math.max(1, Math.round(ah * scale)), ix = Math.round(ox), iy = Math.round(oy);
+    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+      const sx = Math.min(aw - 1, Math.floor(x / scale)), sy = Math.min(ah - 1, Math.floor(y / scale));
+      if (addCells[sy * aw + sx]) out[(y + iy + r.dy) * r.w + (x + ix + r.dx)] = addH[sy * aw + sx];
+    }
+    return out;
+  };
+  /* Höhenstufen aus Fotofarben: jedes Landfeld bekommt die Stufe der ähnlichsten angetippten Farbe */
+  G.heightsFromPhoto = (rgba, iw, ih, gw, gh, cells, samples, threshold) => {
+    const out = new Uint8Array(gw * gh);
+    if (!samples.length) return out;
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+      const i = y * gw + x; if (!cells[i]) continue;
+      const x0 = Math.floor(x * iw / gw), x1 = Math.max(x0 + 1, Math.floor((x + 1) * iw / gw)), y0 = Math.floor(y * ih / gh), y1 = Math.max(y0 + 1, Math.floor((y + 1) * ih / gh));
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) { const p = (yy * iw + xx) * 4; r += rgba[p]; g += rgba[p + 1]; b += rgba[p + 2]; n++; }
+      const lab = G.toLab(r / n, g / n, b / n);
+      let best = null, bd = Infinity; for (const s of samples) { const d = G.dist(lab, s.lab); if (d < bd) { bd = d; best = s; } }
+      out[i] = best && bd <= (threshold || 40) * 1.6 ? best.level : 0;
+    }
+    return out;
+  };
+
   AV.Grid = G;
 })(window.AV);

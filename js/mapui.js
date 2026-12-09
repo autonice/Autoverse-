@@ -9,7 +9,7 @@
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
   /* ---------- Stilisierte Karte aus Raster berechnen ---------- */
-  function buildTerrain(cells, w, h, landColorOf) {
+  function buildTerrain(cells, w, h, landColorOf, hs, contours) {
     const K = Math.max(1, Math.min(6, Math.floor(Math.sqrt(1600000 / Math.max(1, w * h)))));
     const W = w * K, H = h * K;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -32,7 +32,16 @@
           let bx = Math.round(fx), by = Math.round(fy);
           if (!raw(bx, by)) { let best = -1; for (const [qx, qy] of [[x0, y0], [x0 + 1, y0], [x0, y0 + 1], [x0 + 1, y0 + 1], [bx - 1, by], [bx + 1, by], [bx, by - 1], [bx, by + 1]]) { if (raw(qx, qy)) { const d = -((qx - fx) ** 2) - (qy - fy) ** 2; if (best === -1 || d > best) { best = d; bx = qx; by = qy; } } } if (best === -1) { bx = U.clamp(bx, 0, w - 1); by = U.clamp(by, 0, h - 1); } }
           col = landColorOf(bx, by);
-          if (v < 0.58 && K > 1) col = mix(col, COL.sand, 0.7);
+          if (hs) {
+            const hh = (x, y) => (x < 0 || y < 0 || x >= w || y >= h || !cells[y * w + x] ? hs[by * w + bx] : hs[y * w + x]);
+            const shade = (hh(bx - 1, by - 1) - hh(bx + 1, by + 1)) * 0.07;
+            col = shade > 0 ? mix(col, [255, 255, 255], Math.min(0.35, shade)) : mix(col, [0, 0, 0], Math.min(0.35, -shade));
+            if (contours) {
+              const cx = pxx - bx * K, cy = py - by * K, me = hs[by * w + bx];
+              if ((cx === 0 && bx > 0 && cells[by * w + bx - 1] && hs[by * w + bx - 1] !== me) || (cy === 0 && by > 0 && cells[(by - 1) * w + bx] && hs[(by - 1) * w + bx] !== me)) col = mix(col, [40, 30, 20], 0.65);
+            }
+          }
+          if (v < 0.58 && K > 1 && (!hs || hs[by * w + bx] === 0)) col = mix(col, COL.sand, 0.7);
           const n = ((bx * 73856093) ^ (by * 19349663)) & 7; col = mix(col, [0, 0, 0], n * 0.006);
         } else col = v > 0.18 ? mix(COL.deep, COL.shallow, Math.min(1, v * 2)) : COL.deep;
         const i = (py * W + pxx) * 4; px[i] = col[0]; px[i + 1] = col[1]; px[i + 2] = col[2]; px[i + 3] = 255;
@@ -44,9 +53,10 @@
 
   /* ================== Editor ================== */
   const TOOLS = [
-    ['move', '✋', 'Bewegen'], ['select', '👆', 'Auswahl'], ['land', '🟩', 'Land'], ['water', '🟦', 'Wasser'], ['island', '🏝️', 'Insel +'],
+    ['move', '✋', 'Bewegen'], ['select', '👆', 'Auswahl'], ['land', '🟩', 'Land'], ['water', '🟦', 'Wasser'], ['island', '🏝️', 'Insel +'], ['height', '⛰️', 'Höhe'],
     ['plot', '📐', 'Grundstück'], ['building', '🏠', 'Gebäude'], ['marker', '📍', 'Markierung'], ['road', '🛣️', 'Straße'], ['bridge', '🌉', 'Brücke'], ['erase', '🧽', 'Entfernen']
   ];
+  const HTOOLS = [['mountain', '⛰️ Berg'], ['hill', '🌄 Hügel'], ['valley', '🏞️ Tal'], ['plateau', '🟫 Plateau'], ['up', '⬆️ Heben'], ['down', '⬇️ Senken'], ['smooth', '〰️ Glätten'], ['flat', '▬ Ebnen']];
   let ed = null; // Editor-Zustand
   const undoStack = [];
   let undoSave = null;
@@ -80,21 +90,24 @@
       title: place ? 'Neues Gebiet platzieren' : 'Weltkarte', full: true,
       html: '<div class="mapwrap"><canvas></canvas>' +
         '<div class="maptop">' + (place ? '<span class="badge" style="background:rgba(18,21,40,.9)">Mit einem Finger verschieben</span>'
-          : '<button class="btn sm" data-go="scanmap">📸 Foto</button><button class="btn sm" data-go="lands">📋 Gebiete</button><button class="btn sm" data-act="undo" ' + (undoStack.length ? '' : 'disabled') + '>↶</button>') +
+          : '<button class="btn sm" data-go="scanmap">📸 Foto</button><button class="btn sm" data-go="lands">📋 Gebiete</button><button class="btn sm" data-act="undo" ' + (undoStack.length ? '' : 'disabled') + '>↶</button><button class="btn sm' + (UI.mapContours ? ' pri' : '') + '" data-act="contours" aria-label="Höhenlinien">〰️</button><button class="btn sm" data-go="world3d">🧊 3D</button>') +
         '<span class="grow"></span><button class="btn sm" data-act="zin" aria-label="Hineinzoomen">＋</button><button class="btn sm" data-act="zout" aria-label="Herauszoomen">－</button><button class="btn sm" data-act="fit" aria-label="Ganze Karte">⤢</button></div>' +
         '<div class="maptop" style="top:58px" data-legend></div>' +
         (me ? editBar : place ? '<div class="mapopt" style="bottom:72px;flex-wrap:wrap"><span>Größe</span><input type="range" min="0.2" max="3" step="0.05" value="' + place.scale + '" data-scale class="grow"><b data-sv>' + Math.round(place.scale * 100) + ' %</b></div>' +
           '<div class="maptools" style="justify-content:space-between"><button data-act="placeCancel" style="flex:1"><span class="e">✕</span>Abbrechen</button><button data-act="placeOk" class="on" style="flex:2"><span class="e">✓</span>Hier einfügen</button></div>'
           : '<div class="mapopt" data-shapes' + (tool === 'plot' ? '' : ' hidden') + ' style="gap:6px;padding:6px;overflow-x:auto">' + SHAPES.map(([k, l]) => '<button class="btn sm' + (shape === k ? ' pri' : '') + '" data-act="shape" data-k="' + k + '" style="flex:none">' + l + '</button>').join('') + '</div>' +
+            '<div class="mapopt" data-hopt' + (tool === 'height' ? '' : ' hidden') + ' style="bottom:136px;gap:6px;padding:6px;overflow-x:auto">' + HTOOLS.map(([k, l]) => '<button class="btn sm' + (((ed && ed.hmode) || 'mountain') === k ? ' pri' : '') + '" data-act="hmode" data-k="' + k + '" style="flex:none">' + l + '</button>').join('') + '</div>' +
             '<div class="mapopt" data-polybar hidden style="bottom:136px;gap:6px;padding:6px"><span class="grow small" data-polyinfo></span><button class="btn sm" data-act="polyBack">↶ Ecke</button><button class="btn sm" data-act="polyCancel">✕</button><button class="btn sm pri" data-act="polyOk">✓ Fertig</button></div>' +
-            '<div class="mapopt" data-opt' + (['land', 'water', 'island'].includes(tool) ? '' : ' hidden') + '><span>Pinsel</span><input type="range" min="0.5" max="8" step="0.5" value="' + ((ed && ed.brush) || 2) + '" data-brush class="grow"></div>' +
+            '<div class="mapopt" data-opt' + (['land', 'water', 'island', 'height'].includes(tool) ? '' : ' hidden') + '><span>Pinsel</span><input type="range" min="0.5" max="8" step="0.5" value="' + ((ed && ed.brush) || 2) + '" data-brush class="grow"></div>' +
             '<div class="maptools">' + TOOLS.map(([k, e, l]) => '<button data-act="tool" data-k="' + k + '" class="' + (tool === k ? 'on' : '') + '"><span class="e">' + e + '</span>' + l + '</button>').join('') + '</div>') +
         '</div>',
       mount: (el) => mountEditor(el),
       unmount: () => { if (ed) { ed.dead = true; window.removeEventListener('resize', ed.onResize); if (ed.ro) ed.ro.disconnect(); } },
       onChange: () => { if (ed) { ed.terrainKey = null; ed.draw(); const u = U.$('[data-act=undo]'); if (u) u.disabled = !undoStack.length; drawLegend(); } },
       acts: {
-        tool: (t) => { ed.tool = t.dataset.k; ed.poly = null; U.$$('.maptools button').forEach((b) => b.classList.toggle('on', b === t)); const o = U.$('[data-opt]'); if (o) o.hidden = !['land', 'water', 'island'].includes(ed.tool); const sh = U.$('[data-shapes]'); if (sh) sh.hidden = ed.tool !== 'plot'; ed.bars(); ed.draw(); },
+        tool: (t) => { ed.tool = t.dataset.k; ed.poly = null; U.$$('.maptools button').forEach((b) => b.classList.toggle('on', b === t)); const o = U.$('[data-opt]'); if (o) o.hidden = !['land', 'water', 'island', 'height'].includes(ed.tool); const ho = U.$('[data-hopt]'); if (ho) ho.hidden = ed.tool !== 'height'; if (ed.tool === 'height' && !C.hasHeights()) UI.toast('Berg, Hügel, Tal oder Plateau wählen und auf Land tippen'); const sh = U.$('[data-shapes]'); if (sh) sh.hidden = ed.tool !== 'plot'; ed.bars(); ed.draw(); },
+        hmode: (t) => { ed.hmode = t.dataset.k; U.$$('[data-hopt] button').forEach((b) => b.classList.toggle('pri', b === t)); if (ed.hmode === 'flat') flatSheet(); },
+        contours: (t) => { UI.mapContours = !UI.mapContours; t.classList.toggle('pri', UI.mapContours); ed.terrainKey = null; ed.draw(); },
         shape: (t) => { ed.shape = t.dataset.k; ed.poly = null; U.$$('[data-shapes] button').forEach((b) => b.classList.toggle('pri', b === t)); ed.bars(); ed.draw(); UI.toast({ free: 'Mit dem Finger die Grenze nachfahren', rect: 'Rechteck aufziehen', oval: 'Kreis oder Oval aufziehen', poly: 'Ecken nacheinander antippen' }[ed.shape]); },
         polyBack: () => { if (ed.poly) { ed.poly.pop(); if (!ed.poly.length) ed.poly = null; ed.bars(); ed.draw(); } },
         polyCancel: () => { ed.poly = null; ed.bars(); ed.draw(); },
@@ -110,7 +123,7 @@
           UI.run(() => {
             pushUndo();
             const r = G.merge(C.mapCells(), mm.w, mm.h, p.cells, p.w, p.h, p.x, p.y, p.scale);
-            C.setMapCells(r.w, r.h, r.cells, { dx: r.dx, dy: r.dy });
+            C.setMapCells(r.w, r.h, r.cells, { dx: r.dx, dy: r.dy }, p.heights ? G.mergeHeights(C.mapHeights(), mm.w, mm.h, r, p.heights, p.cells, p.w, p.h, p.x, p.y, p.scale) : null);
             if (ed) { ed.ox -= r.dx * ed.s; ed.oy -= r.dy * ed.s; }
             UI.pendingPlacement = null; UI.render(); UI.toast('Neues Gebiet eingefügt');
           });
@@ -119,6 +132,12 @@
     };
   };
 
+  function flatSheet() {
+    const cur = ed.flatLevel == null ? 4 : ed.flatLevel;
+    const s = UI.sheet('<h2>Auf welche Höhe ebnen?</h2><div class="list">' + G.LEVELS.map((l, i) => '<button class="item" data-act="lv" data-i="' + i + '"><span class="avatar" style="background:rgb(' + l.color.join(',') + ')"></span><div class="mid"><div class="t">Stufe ' + i + ' · ' + esc(l.name) + '</div></div>' + (i === cur ? '<b>✓</b>' : '') + '</button>').join('') + '</div>', {
+      acts: { lv: (b) => { ed.flatLevel = Number(b.dataset.i); s.close(); UI.toast('Über das Land streichen: Stufe ' + ed.flatLevel); } }
+    });
+  }
   function warnOverlap(p) {
     const ov = C.plotOverlaps(p.pts, [p.id]);
     if (ov.length) setTimeout(() => UI.toast('⚠️ Überschneidet sich mit ' + ov.map((o) => o.plot.name + ' (≈ ' + Math.round(o.area) + ' Felder)').join(', '), { bad: true, ms: 5000 }), 900);
@@ -149,7 +168,7 @@
   function mountEditor(el) {
     const wrap = U.$('.mapwrap', el), cv = U.$('canvas', wrap), ctx = cv.getContext('2d');
     const prev = ed;
-    ed = { shape: prev ? prev.shape : 'free', poly: null, edit: null, tool: prev ? prev.tool : 'move', brush: prev ? prev.brush : 2, s: prev ? prev.s : 0, ox: prev ? prev.ox : 0, oy: prev ? prev.oy : 0, terrain: null, terrainKey: null, work: null, dead: false };
+    ed = { hmode: prev ? prev.hmode : 'mountain', flatLevel: prev ? prev.flatLevel : 4, shape: prev ? prev.shape : 'free', poly: null, edit: null, tool: prev ? prev.tool : 'move', brush: prev ? prev.brush : 2, s: prev ? prev.s : 0, ox: prev ? prev.ox : 0, oy: prev ? prev.oy : 0, terrain: null, terrainKey: null, work: null, dead: false };
     const m = () => C.state.map;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const resize = () => { const r = wrap.getBoundingClientRect(); ed.cw = r.width; ed.ch = r.height; cv.width = r.width * dpr; cv.height = r.height * dpr; };
@@ -190,8 +209,9 @@
     const landColorFn = () => {
       const { labels } = C.mapLabels(), mm = m();
       const byLabel = new Map();
-      mm.islands.forEach((i) => { if (i.lost || !i.ownerId) return; const p = C.player(i.ownerId); if (!p) return; const lab = labels[i.ay * mm.w + i.ax]; if (lab >= 0) byLabel.set(lab, mix(COL.land, hexRgb(p.color), 0.6)); });
-      return (x, y) => { if (ed.work) return COL.land; const lab = labels[y * mm.w + x]; return byLabel.get(lab) || COL.land; };
+      mm.islands.forEach((i) => { if (i.lost || !i.ownerId) return; const p = C.player(i.ownerId); if (!p) return; const lab = labels[i.ay * mm.w + i.ax]; if (lab >= 0) byLabel.set(lab, hexRgb(p.color)); });
+      const hs = ed.hwork || C.mapHeights();
+      return (x, y) => { const lv = G.LEVELS[hs[y * mm.w + x]], base = lv ? lv.color : COL.land; if (ed.work) return base; const t = byLabel.get(labels[y * mm.w + x]); return t ? mix(base, t, 0.45) : base; };
     };
     ed.draw = () => {
       if (ed.dead) return;
@@ -200,9 +220,9 @@
     };
     function paint() {
       const mm = m();
-      const key = ed.work ? null : mm.cells + '|' + mm.w + '|' + mm.islands.map((i) => i.ownerId + i.ax + ',' + i.ay).join() + C.players().map((p) => p.color).join();
-      if (ed.work || !ed.terrain || ed.terrainKey !== key) {
-        ed.terrain = buildTerrain(ed.work || C.mapCells(), mm.w, mm.h, landColorFn());
+      const key = ed.work || ed.hwork ? null : mm.cells + '|' + mm.heights + '|' + !!UI.mapContours + '|' + mm.w + '|' + mm.islands.map((i) => i.ownerId + i.ax + ',' + i.ay).join() + C.players().map((p) => p.color).join();
+      if (ed.work || ed.hwork || !ed.terrain || ed.terrainKey !== key) {
+        ed.terrain = buildTerrain(ed.work || C.mapCells(), mm.w, mm.h, landColorFn(), ed.hwork || C.mapHeights(), !!UI.mapContours);
         ed.terrainKey = key;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -321,6 +341,10 @@
         else e.pts.forEach(([x, y], i) => { const q = e.pts[(i + 1) % e.pts.length]; const d = Math.hypot(ed.ox + (x + q[0]) / 2 * ed.s - sx, ed.oy + (y + q[1]) / 2 * ed.s - sy); if (d < 16 && gesture.vtx == null) { e.pts.splice(i + 1, 0, [(x + q[0]) / 2, (y + q[1]) / 2]); gesture.vtx = i + 1; gesture.inserted = true; e.sel = null; ed.bars(); ed.draw(); } });
       }
       if (tool === 'me-split') ed.cut = [[wx, wy], [wx, wy]];
+      if (tool === 'height' && ['up', 'down', 'smooth', 'flat'].includes(ed.hmode)) {
+        const mm = m(); ed.hwork = C.mapHeights().slice(); ed.htouch = new Uint8Array(mm.w * mm.h); ed.hlast = [wx, wy];
+        G.heightBrush(ed.hwork, C.mapCells(), mm.w, mm.h, wx, wy, ed.brush, ed.hmode, ed.flatLevel, ed.hmode === 'smooth' ? null : ed.htouch); ed.draw();
+      }
       if (tool === 'plot' && ed.shape === 'free') ed.free = [[wx, wy]];
       if (tool === 'plot' && (ed.shape === 'rect' || ed.shape === 'oval')) ed.rect = ed.shape === 'oval' ? { oval: true, x0: wx, y0: wy, x1: wx, y1: wy } : { x0: Math.round(wx), y0: Math.round(wy), x1: Math.round(wx), y1: Math.round(wy) };
       if (tool === 'land' || tool === 'water') { stroke = { v: tool === 'land' ? 1 : 0, last: [wx, wy] }; ed.work = C.mapCells().slice(); G.paintCircle(ed.work, m().w, m().h, wx, wy, ed.brush, stroke.v); ed.draw(); }
@@ -339,8 +363,13 @@
       const t = gesture.tool;
       if (t === 'me-edit' && gesture.vtx != null) { if (gesture.moved) { ed.edit.pts[gesture.vtx] = [Math.round(wx * 10) / 10, Math.round(wy * 10) / 10]; ed.draw(); } }
       else if (t === 'me-split') { ed.cut[1] = [wx, wy]; ed.draw(); }
+      else if (t === 'height' && ed.hwork) {
+        const mm = m(), [lx, ly] = ed.hlast, steps = Math.max(1, Math.ceil(Math.hypot(wx - lx, wy - ly) / Math.max(0.3, ed.brush / 2)));
+        for (let k = 1; k <= steps; k++) G.heightBrush(ed.hwork, C.mapCells(), mm.w, mm.h, lx + (wx - lx) * k / steps, ly + (wy - ly) * k / steps, ed.brush, ed.hmode, ed.flatLevel, ed.hmode === 'smooth' ? null : ed.htouch);
+        ed.hlast = [wx, wy]; ed.draw();
+      }
       else if (t === 'plot' && ed.free) { const l = ed.free[ed.free.length - 1]; if (Math.hypot(wx - l[0], wy - l[1]) * ed.s > 4) { ed.free.push([wx, wy]); ed.draw(); } }
-      else if (t === 'move' || t === 'select' || t === 'erase' || t === 'building' || t === 'marker' || t === 'island' || t === 'me-edit' || t === 'me-merge' || (t === 'plot' && ed.shape === 'poly')) { if (gesture.moved) { ed.ox += sx - gesture.lx; ed.oy += sy - gesture.ly; ed.draw(); } }
+      else if (t === 'move' || t === 'select' || t === 'erase' || t === 'building' || t === 'marker' || t === 'island' || t === 'me-edit' || t === 'me-merge' || (t === 'height' && !ed.hwork) || (t === 'plot' && ed.shape === 'poly')) { if (gesture.moved) { ed.ox += sx - gesture.lx; ed.oy += sy - gesture.ly; ed.draw(); } }
       else if (t === 'place') { const p = UI.pendingPlacement; p.x += (sx - gesture.lx) / ed.s; p.y += (sy - gesture.ly) / ed.s; ed.draw(); }
       else if (stroke) {
         const [lx, ly] = stroke.last, steps = Math.max(1, Math.ceil(Math.hypot(wx - lx, wy - ly) / Math.max(0.3, ed.brush / 2)));
@@ -362,13 +391,21 @@
     cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
     cv.addEventListener('wheel', (e) => { e.preventDefault(); const [sx, sy] = pos(e); ed.zoomAt(sx, sy, e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });
 
-    function cancelStroke() { stroke = null; ed.work = null; ed.rect = null; ed.liveLine = null; ed.free = null; ed.cut = null; ed.draw(); }
+    function cancelStroke() { ed.hwork = null; stroke = null; ed.work = null; ed.rect = null; ed.liveLine = null; ed.free = null; ed.cut = null; ed.draw(); }
     function finish(g) {
       const mm = m(), t = g.tool;
       if (stroke) {
         const cells = ed.work; stroke = null;
         pushUndo(); C.setMapCells(mm.w, mm.h, cells); ed.work = null; ed.terrainKey = null; ed.draw();
         return;
+      }
+      if (t === 'height') {
+        if (ed.hwork) { const hs = ed.hwork; ed.hwork = null; pushUndo(); C.setHeights(hs); ed.terrainKey = null; ed.draw(); return; }
+        if (g.moved) return;
+        if (!C.mapCells()[Math.floor(g.wy) * m().w + Math.floor(g.wx)]) return UI.toast('Höhen gibt es nur auf Land', { bad: true });
+        const hs = C.mapHeights().slice(), mm = m();
+        G.stamp(hs, C.mapCells(), mm.w, mm.h, Math.floor(g.wx) + 0.5, Math.floor(g.wy) + 0.5, Math.max(2, ed.brush * 2.5), ed.hmode);
+        pushUndo(); C.setHeights(hs); UI.toast({ mountain: 'Berg', hill: 'Hügel', valley: 'Tal', plateau: 'Hochplateau' }[ed.hmode] + ' gesetzt · Pinselgröße = Breite'); return;
       }
       if (t === 'me-edit') {
         const e = ed.edit;
@@ -480,7 +517,7 @@
 
   /* ================== Scanner ================== */
   let sc = null;
-  const resetScan = () => { sc = { img: null, rgba: null, iw: 0, ih: 0, land: [], water: [], threshold: 28, detail: 120, minSize: 8, strokes: [], mode: 'land', brush: 0.025, show: 'overlay', cells: null, gw: 0, gh: 0, islands: 0 }; };
+  const resetScan = () => { sc = { img: null, rgba: null, iw: 0, ih: 0, land: [], water: [], hs: [], heights: null, threshold: 28, detail: 120, minSize: 8, strokes: [], mode: 'land', brush: 0.025, show: 'overlay', cells: null, gw: 0, gh: 0, islands: 0 }; };
 
   V.scanmap = () => {
     if (!sc) resetScan();
@@ -506,13 +543,14 @@
       }
     };
     const ready = sc.land.length > 0;
-    const sw = (arr, kind) => arr.map((s, i) => '<button class="swatch" style="background:rgb(' + s.rgb.join(',') + ')" data-act="rmSample" data-k="' + kind + '" data-i="' + i + '" aria-label="Farbe entfernen"></button>').join('');
+    const sw = (arr, kind) => arr.map((s, i) => '<button class="swatch" style="background:rgb(' + s.rgb.join(',') + ');color:#fff;font-weight:800;font-size:12px;text-shadow:0 1px 2px #000" data-act="rmSample" data-k="' + kind + '" data-i="' + i + '" aria-label="Farbe entfernen">' + (kind === 'hs' ? s.level : '') + '</button>').join('');
     return {
       title: 'Spielfläche scannen', parent: 'world',
-      html: '<div class="seg" style="margin-bottom:10px">' + [['land', '👆 Land'], ['water', '👆 Wasser'], ['bland', '🖌️ Land'], ['bwater', '🖌️ Wasser']].map(([k, l]) => '<button data-act="smode" data-k="' + k + '" class="' + (sc.mode === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
+      html: '<div class="seg" style="margin-bottom:10px">' + [['land', '👆 Land'], ['water', '👆 Wasser'], ['bland', '🖌️ Land'], ['bwater', '🖌️ Wasser'], ['height', '⛰️ Höhe']].map(([k, l]) => '<button data-act="smode" data-k="' + k + '" class="' + (sc.mode === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
         '<p class="small" style="margin:0 0 8px;color:#cfd3f5" data-hint></p>' +
         '<div class="scanstage"><canvas></canvas></div>' +
         '<div class="row" style="margin:10px 0"><span class="small muted">Land:</span><div class="row wrap" style="gap:6px">' + (sw(sc.land, 'land') || '<span class="small muted">–</span>') + '</div><span class="small muted" style="margin-left:8px">Wasser:</span><div class="row wrap" style="gap:6px">' + (sw(sc.water, 'water') || '<span class="small muted">–</span>') + '</div></div>' +
+        (sc.hs.length || sc.mode === 'height' ? '<div class="row" style="margin:-4px 0 10px"><span class="small muted">Höhen:</span><div class="row wrap" style="gap:6px">' + (sw(sc.hs, 'hs') || '<span class="small muted">–</span>') + '</div></div>' : '') +
         '<div class="card">' +
         '<label class="f"><span>Empfindlichkeit der Farberkennung: <b data-v="threshold">' + sc.threshold + '</b></span><input type="range" min="4" max="90" value="' + sc.threshold + '" data-r="threshold"></label>' +
         '<label class="f"><span>Kleine Flecken entfernen: <b data-v="minSize">' + sc.minSize + '</b> Felder</span><input type="range" min="0" max="60" value="' + sc.minSize + '" data-r="minSize"></label>' +
@@ -534,7 +572,7 @@
   };
   function hint() {
     const h = U.$('[data-hint]'); if (!h) return;
-    h.textContent = { land: 'Tippe auf den Teppich (Land). Bei gemustertem Teppich mehrere Stellen antippen.', water: 'Tippe auf den Fußboden (Wasser).', bland: 'Mit dem Finger über Stellen malen, die Land sein sollen.', bwater: 'Mit dem Finger über Stellen malen, die Wasser sein sollen.' }[sc.mode];
+    h.textContent = { land: 'Tippe auf den Teppich (Land). Bei gemustertem Teppich mehrere Stellen antippen.', water: 'Tippe auf den Fußboden (Wasser).', bland: 'Mit dem Finger über Stellen malen, die Land sein sollen.', bwater: 'Mit dem Finger über Stellen malen, die Wasser sein sollen.', height: 'Optional: Tippe auf eine Farbe (z. B. braune Decke = Berg) und wähle ihre Höhenstufe.' }[sc.mode];
   }
   function mountScanner(el) {
     hint();
@@ -553,6 +591,7 @@
       else {
         sc.cells = G.classify(sc.rgba, sc.iw, sc.ih, { landSamples: sc.land.map((s) => s.lab), waterSamples: sc.water.map((s) => s.lab), threshold: sc.threshold, gridW: sc.gw, gridH: sc.gh, minSize: sc.minSize, strokes: sc.strokes });
         sc.islands = G.label(sc.cells, sc.gw, sc.gh).comps.filter((c) => c.size >= G.MIN_ISLAND).length;
+        sc.heights = sc.hs.length ? G.heightsFromPhoto(sc.rgba, sc.iw, sc.ih, sc.gw, sc.gh, sc.cells, sc.hs, sc.threshold) : null;
       }
       overlay = null;
       const res = U.$('[data-res]');
@@ -569,7 +608,7 @@
           overlay = document.createElement('canvas'); overlay.width = sc.gw; overlay.height = sc.gh;
           const o = overlay.getContext('2d'), im = o.createImageData(sc.gw, sc.gh);
           const a = sc.show === 'map' ? 255 : 120;
-          for (let i = 0; i < sc.cells.length; i++) { const p = i * 4; if (sc.cells[i]) { im.data[p] = 63; im.data[p + 1] = 200; im.data[p + 2] = 90; im.data[p + 3] = a; } else { im.data[p] = 40; im.data[p + 1] = 110; im.data[p + 2] = 220; im.data[p + 3] = sc.show === 'map' ? 255 : 90; } }
+          for (let i = 0; i < sc.cells.length; i++) { const p = i * 4; if (sc.cells[i]) { const lc = sc.heights ? G.LEVELS[sc.heights[i]].color : [63, 200, 90]; im.data[p] = lc[0]; im.data[p + 1] = lc[1]; im.data[p + 2] = lc[2]; im.data[p + 3] = a; } else { im.data[p] = 40; im.data[p + 1] = 110; im.data[p + 2] = 220; im.data[p + 3] = sc.show === 'map' ? 255 : 90; } }
           o.putImageData(im, 0, 0);
         }
         ctx.imageSmoothingEnabled = false; ctx.drawImage(overlay, 0, 0, dw, dh);
@@ -586,10 +625,16 @@
     const npos = (e) => { const r = cv.getBoundingClientRect(); return [U.clamp((e.clientX - r.left) / r.width, 0, 1), U.clamp((e.clientY - r.top) / r.height, 0, 1)]; };
     cv.addEventListener('pointerdown', (e) => {
       const [nx, ny] = npos(e);
-      if (sc.mode === 'land' || sc.mode === 'water') {
+      if (sc.mode === 'land' || sc.mode === 'water' || sc.mode === 'height') {
         const x0 = Math.round(nx * (sc.iw - 1)), y0 = Math.round(ny * (sc.ih - 1)); let r = 0, g = 0, b = 0, n = 0;
         for (let y = Math.max(0, y0 - 2); y <= Math.min(sc.ih - 1, y0 + 2); y++) for (let x = Math.max(0, x0 - 2); x <= Math.min(sc.iw - 1, x0 + 2); x++) { const p = (y * sc.iw + x) * 4; r += sc.rgba[p]; g += sc.rgba[p + 1]; b += sc.rgba[p + 2]; n++; }
         const rgb = [Math.round(r / n), Math.round(g / n), Math.round(b / n)];
+        if (sc.mode === 'height') {
+          const sh = UI.sheet('<h2>Welche Höhe hat diese Farbe?</h2><div class="row" style="margin-bottom:12px"><span class="swatch" style="background:rgb(' + rgb.join(',') + ')"></span><span class="small muted">angetippte Farbe</span></div><div class="list">' + G.LEVELS.map((l, i) => '<button class="item" data-act="lv" data-i="' + i + '"><span class="avatar" style="background:rgb(' + l.color.join(',') + ')"></span><div class="mid"><div class="t">Stufe ' + i + ' · ' + esc(l.name) + '</div></div></button>').join('') + '</div>', {
+            acts: { lv: (b) => { sh.close(); sc.hs.push({ rgb, lab: G.toLab(rgb[0], rgb[1], rgb[2]), level: Number(b.dataset.i) }); UI.render(true); } }
+          });
+          return;
+        }
         sc[sc.mode].push({ rgb, lab: G.toLab(rgb[0], rgb[1], rgb[2]) });
         if (sc.mode === 'land' && sc.land.length === 1 && !sc.water.length) UI.toast('Gut! Jetzt „👆 Wasser“ wählen und den Boden antippen.');
         UI.render(true); return;
@@ -604,19 +649,19 @@
   }
   async function accept() {
     if (!sc.cells) return;
-    const cells = sc.cells.slice(), w = sc.gw, h = sc.gh;
+    const cells = sc.cells.slice(), w = sc.gw, h = sc.gh, heights = sc.heights ? sc.heights.slice() : null;
     if (!C.state.map.w) {
-      if (UI.run(() => C.replaceMap(w, h, cells))) { resetScan(); UI.go('world'); UI.toast('Weltkarte erstellt'); }
+      if (UI.run(() => C.replaceMap(w, h, cells, heights))) { resetScan(); UI.go('world'); UI.toast('Weltkarte erstellt'); }
       return;
     }
     const s = UI.sheet('<h2>Karte übernehmen</h2><p class="muted small">Es gibt bereits eine Weltkarte.</p><div class="stack"><button class="btn pri block" data-act="add">➕ Als neues Gebiet hinzufügen</button><p class="small muted" style="margin:4px 2px 10px">Du verschiebst und skalierst das neue Gebiet danach auf der Karte. Vorhandenes Land bleibt erhalten.</p><button class="btn danger block" data-act="rep">Bestehende Karte ersetzen</button></div>', {
       acts: {
-        add: () => { s.close(); UI.pendingPlacement = { cells, w, h, scale: 1, x: null, y: null }; resetScan(); UI.go('world'); },
+        add: () => { s.close(); UI.pendingPlacement = { cells, heights, w, h, scale: 1, x: null, y: null }; resetScan(); UI.go('world'); },
         rep: async () => {
           s.close();
           if (!(await UI.confirm({ title: 'Karte ersetzen?', text: 'Inseln, Grundstücke, Straßen und Markierungen der alten Karte werden entfernt. Vorher wird ein Sicherungspunkt erstellt.', ok: 'Ersetzen', danger: true, requireText: 'ERSETZEN' }))) return;
           await C.flush(); await C.snapshot('Vor Ersetzen der Weltkarte');
-          if (UI.run(() => C.replaceMap(w, h, cells))) { undoStack.length = 0; resetScan(); UI.go('world'); UI.toast('Weltkarte ersetzt'); }
+          if (UI.run(() => C.replaceMap(w, h, cells, heights))) { undoStack.length = 0; resetScan(); UI.go('world'); UI.toast('Weltkarte ersetzt'); }
         }
       }
     });

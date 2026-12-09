@@ -31,7 +31,7 @@
     dealerSlots: 5,          // Autos, die der Händler gleichzeitig anbietet
     startCars: 2             // Startautos pro Spieler (Einrichtungsassistent)
   });
-  C.emptyMap = () => ({ w: 0, h: 0, cells: '', islands: [], plots: [], markers: [], lines: [], islandSeq: 0 });
+  C.emptyMap = () => ({ w: 0, h: 0, cells: '', heights: '', islands: [], plots: [], markers: [], lines: [], islandSeq: 0 });
 
   C.newGameData = (name) => ({
     schema: SCHEMA,
@@ -656,7 +656,15 @@
     return mapCache.cells;
   };
   C.mapLabels = () => { C.mapCells(); if (!mapCache.lab) mapCache.lab = G.label(mapCache.cells, C.state.map.w, C.state.map.h); return mapCache.lab; };
-  C.invalidateMap = () => { mapCache = null; };
+  C.invalidateMap = () => { mapCache = null; hCache = null; };
+  let hCache = null;
+  C.mapHeights = () => {
+    const m = C.state.map;
+    if (!hCache || hCache.src !== m.heights || hCache.n !== m.w * m.h) hCache = { src: m.heights, n: m.w * m.h, hs: G.decode(m.heights, m.w * m.h) };
+    return hCache.hs;
+  };
+  C.hasHeights = () => { const hs = C.mapHeights(); for (let i = 0; i < hs.length; i++) if (hs[i]) return true; return false; };
+  C.setHeights = (hs) => C.mutate((s) => { const cells = C.mapCells(); const out = hs.slice(); for (let i = 0; i < out.length; i++) if (!cells[i]) out[i] = 0; s.map.heights = G.encode(out); hCache = null; }, { type: 'map' });
 
   /* Inseln mit den erkannten Landflächen abgleichen (Namen und Besitzer bleiben erhalten) */
   C.syncIslands = (s) => {
@@ -689,8 +697,10 @@
     const { labels } = C.mapLabels(); const lab = labels[y * m.w + x]; if (lab < 0) return null;
     return m.islands.find((i) => !i.lost && labels[i.ay * m.w + i.ax] === lab) || null;
   };
-  C.setMapCells = (w, h, cells, shift) => C.mutate((s) => {
+  C.setMapCells = (w, h, cells, shift, heights) => C.mutate((s) => {
     const m = s.map;
+    const oldH = m.heights ? G.decode(m.heights, m.w * m.h) : null;
+    m.heights = G.encode(heights || G.relayoutHeights(oldH, m.w, m.h, cells, w, h, shift ? shift.dx : 0, shift ? shift.dy : 0)); hCache = null;
     if (shift && (shift.dx || shift.dy)) {
       m.islands.forEach((i) => { i.ax += shift.dx; i.ay += shift.dy; });
       m.plots.forEach((p) => { p.pts = p.pts.map(([x, y]) => [x + shift.dx, y + shift.dy]); syncBox(p); });
@@ -701,8 +711,8 @@
     C.invalidateMap();
     C.syncIslands(s);
   }, { type: 'map' });
-  C.replaceMap = (w, h, cells) => C.mutate((s) => {
-    s.map = Object.assign(C.emptyMap(), { w, h, cells: G.encode(cells) });
+  C.replaceMap = (w, h, cells, heights) => C.mutate((s) => {
+    s.map = Object.assign(C.emptyMap(), { w, h, cells: G.encode(cells), heights: heights ? G.encode(G.relayoutHeights(heights, w, h, cells, w, h, 0, 0)) : '' }); hCache = null;
     C.invalidateMap(); C.syncIslands(s);
   }, { type: 'map' });
 
