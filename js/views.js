@@ -759,10 +759,10 @@
   /* =================== Mehr =================== */
   V.more = () => ({
     title: 'Mehr',
-    html: '<div class="list">' + [['bank', '🏦', 'Weltbank', 'Reserve, Grundgehalt, Geldkreislauf'], ['work', '💼', 'Arbeit & Verträge', 'Jobs, Gehälter, Spielrunden'], ['setup', '🎲', 'Einrichtungsassistent', 'Spieler, Startgeld und Startautos fair verteilen'], ['events', '🌋', 'Naturkatastrophen', 'Zufällige Weltereignisse'], ['rules', '📖', 'Regelbuch', C.state.rules.length + ' Regeln'], ['powers', '⚡', 'Superkräfte', C.state.powers.length + ' Kräfte'], ['lands', '🏝️', 'Inseln & Grundstücke', 'Besitz und Preise'], ['saves', '💾', 'Spielstände & Backup', 'Export, Import, Wiederherstellung'], ['settings', '⚙️', 'Einstellungen', 'Preise, Wahrscheinlichkeiten, Kosten']]
+    html: '<div class="list">' + [['online', '🌐', 'Online-Spiel', 'Mit mehreren Handys spielen (Spielcode)'], ['bank', '🏦', 'Weltbank', 'Reserve, Grundgehalt, Geldkreislauf'], ['work', '💼', 'Arbeit & Verträge', 'Jobs, Gehälter, Spielrunden'], ['setup', '🎲', 'Einrichtungsassistent', 'Spieler, Startgeld und Startautos fair verteilen'], ['events', '🌋', 'Naturkatastrophen', 'Zufällige Weltereignisse'], ['rules', '📖', 'Regelbuch', C.state.rules.length + ' Regeln'], ['powers', '⚡', 'Superkräfte', C.state.powers.length + ' Kräfte'], ['lands', '🏝️', 'Inseln & Grundstücke', 'Besitz und Preise'], ['saves', '💾', 'Spielstände & Backup', 'Export, Import, Wiederherstellung'], ['settings', '⚙️', 'Einstellungen', 'Preise, Wahrscheinlichkeiten, Kosten']]
       .map(([k, e, t, s]) => '<button class="item" data-go="' + k + '"><span class="avatar">' + e + '</span><div class="mid"><div class="t">' + t + '</div><div class="s">' + esc(s) + '</div></div><span class="muted">›</span></button>').join('') + '</div>' +
       (UI.canFullscreen() ? '<button class="btn block" style="margin-top:12px" data-act="fullscreen">⛶ Vollbild umschalten</button>' : '') +
       '<div class="card small muted" style="margin-top:16px"><b>Zum Home-Bildschirm hinzufügen</b><br>iPhone (Safari): Teilen-Symbol → „Zum Home-Bildschirm“.<br>Android (Chrome): Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.<br></div>' +
-      '<p class="center small muted">AutoVerse V2.1 · Banking Update · alle Daten bleiben auf diesem Gerät</p>'
+      '<p class="center small muted">AutoVerse V2.1 · Online & Banking Update · alle Daten bleiben auf diesem Gerät</p>'
   });
 })(window.AV);

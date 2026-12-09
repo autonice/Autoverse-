@@ -1,0 +1,48 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "games": {
+      "$code": {
+        ".validate": "$code.matches(/^[0-9]{6}$/)",
+        ".read": "auth != null && root.child('games/'+$code+'/meta/hostUid').val() === auth.uid",
+        ".write": "auth != null && root.child('games/'+$code+'/meta/hostUid').val() === auth.uid",
+        "meta": {
+          ".read": "auth != null",
+          ".write": "auth != null && !data.exists() && newData.child('hostUid').val() === auth.uid"
+        },
+        "state": {
+          ".read": "auth != null && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/ok').val() === true"
+        },
+        "photos": {
+          ".read": "auth != null && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/ok').val() === true"
+        },
+        "devices": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid",
+            "hello": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "newData.child('name').isString() && newData.child('name').val().length <= 40 && newData.child('playerId').isString()"
+            }
+          }
+        },
+        "req": {
+          "$uid": {
+            "$rid": {
+              ".write": "auth != null && auth.uid === $uid && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/ok').val() === true && !data.exists() && newData.exists()",
+              ".validate": "newData.child('op').isString() && newData.child('a').isString() && newData.child('a').val().length < 20000"
+            }
+          }
+        },
+        "res": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid",
+            "$rid": {
+              ".write": "auth != null && auth.uid === $uid && !newData.exists()"
+            }
+          }
+        }
+      }
+    }
+  }
+}

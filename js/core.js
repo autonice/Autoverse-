@@ -131,6 +131,10 @@
     return result;
   };
 
+  /* Online-Mitspieler: Spielstand vom Spielleiter übernehmen (nicht lokal speichern) */
+  C.setRemoteState = (d) => { C.state = d; emit({ type: 'remote' }); };
+  C.emitChange = (info) => emit(info || { type: 'change' });
+
   /* ---------- Spielstände ---------- */
   C.listSaves = async () => {
     const all = await DB.getAll('saves');
