@@ -220,6 +220,7 @@
     };
     function paint() {
       const mm = m();
+      if (!mm.w || !mm.h) { if (!ed.dead) UI.render(); return; }
       const key = ed.work || ed.hwork ? null : mm.cells + '|' + mm.heights + '|' + !!UI.mapContours + '|' + mm.w + '|' + mm.islands.map((i) => i.ownerId + i.ax + ',' + i.ay).join() + C.players().map((p) => p.color).join();
       if (ed.work || ed.hwork || !ed.terrain || ed.terrainKey !== key) {
         ed.terrain = buildTerrain(ed.work || C.mapCells(), mm.w, mm.h, landColorFn(), ed.hwork || C.mapHeights(), !!UI.mapContours);
@@ -537,6 +538,7 @@
             const c = document.createElement('canvas'); c.width = iw; c.height = ih; const x = c.getContext('2d'); x.drawImage(img, 0, 0, iw, ih);
             resetScan(); sc.img = c; sc.rgba = x.getImageData(0, 0, iw, ih).data; sc.iw = iw; sc.ih = ih;
             const hi = document.createElement('canvas'); const hs = Math.min(1, 1100 / Math.max(img.naturalWidth, img.naturalHeight)); hi.width = Math.round(img.naturalWidth * hs); hi.height = Math.round(img.naturalHeight * hs); hi.getContext('2d').drawImage(img, 0, 0, hi.width, hi.height); sc.view = hi;
+            autoDetect();
           });
           UI.render();
         }
@@ -547,6 +549,7 @@
     return {
       title: 'Spielfläche scannen', parent: 'world',
       html: '<div class="seg" style="margin-bottom:10px">' + [['land', '👆 Land'], ['water', '👆 Wasser'], ['bland', '🖌️ Land'], ['bwater', '🖌️ Wasser'], ['height', '⛰️ Höhe']].map(([k, l]) => '<button data-act="smode" data-k="' + k + '" class="' + (sc.mode === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
+        (sc.auto ? '<div class="card hl" style="margin-bottom:10px;padding:10px 12px"><b>✨ Automatisch erkannt</b><div class="small muted">' + (sc.hs.length ? 'Wasser, Land und Höhen' : 'Wasser und Land') + ' sind ein Vorschlag aus den Farben im Foto. Falsche Stellen mit dem 🖌️-Pinsel übermalen. Eine Höhenfarbe antippen, um die Stufe zu ändern.</div><div class="row" style="margin-top:8px;gap:6px"><button class="btn sm" data-act="sauto">🔄 Neu erkennen</button>' + (sc.hs.length ? '<button class="btn sm ghost" data-act="snoh">Ohne Höhen</button>' : '') + '</div></div>' : '') +
         '<p class="small" style="margin:0 0 8px;color:#cfd3f5" data-hint></p>' +
         '<div class="scanstage"><canvas></canvas></div>' +
         '<div class="row" style="margin:10px 0"><span class="small muted">Land:</span><div class="row wrap" style="gap:6px">' + (sw(sc.land, 'land') || '<span class="small muted">–</span>') + '</div><span class="small muted" style="margin-left:8px">Wasser:</span><div class="row wrap" style="gap:6px">' + (sw(sc.water, 'water') || '<span class="small muted">–</span>') + '</div></div>' +
@@ -564,12 +567,28 @@
         smode: (t) => { sc.mode = t.dataset.k; U.$$('.seg button').forEach((b) => b.classList.toggle('on', b === t)); hint(); },
         sshow: (t) => { sc.show = t.dataset.k; UI.render(true); },
         sundo: () => { sc.strokes.pop(); UI.render(true); },
-        rmSample: (t) => { sc[t.dataset.k].splice(Number(t.dataset.i), 1); UI.render(true); },
+        rmSample: (t) => {
+          const k = t.dataset.k, i = Number(t.dataset.i);
+          if (k !== 'hs') { sc[k].splice(i, 1); UI.render(true); return; }
+          const cur = sc.hs[i];
+          const sh = UI.sheet('<h2>Höhe dieser Farbe</h2><div class="row" style="margin-bottom:12px"><span class="swatch" style="background:rgb(' + cur.rgb.join(',') + ')"></span></div><div class="list">' + G.LEVELS.map((l, j) => '<button class="item" data-act="lv" data-i="' + j + '"><span class="avatar" style="background:rgb(' + l.color.join(',') + ')"></span><div class="mid"><div class="t">Stufe ' + j + ' · ' + esc(l.name) + '</div></div>' + (j === cur.level ? '<b>✓</b>' : '') + '</button>').join('') + '</div><button class="btn danger block" style="margin-top:10px" data-act="del">Farbe entfernen</button>', {
+            acts: { lv: (b) => { cur.level = Number(b.dataset.i); cur.auto = false; sh.close(); UI.render(true); }, del: () => { sc.hs.splice(i, 1); sh.close(); UI.render(true); } }
+          });
+        },
+        sauto: () => { if (autoDetect()) { sc.strokes = []; UI.toast('Automatisch neu erkannt'); } else UI.toast('Keine klaren Farbgruppen gefunden – bitte antippen', { bad: true }); UI.render(true); },
+        snoh: () => { sc.hs = []; UI.render(true); },
         snew: () => { resetScan(); UI.render(); },
         sok: () => accept()
       }
     };
   };
+  /* Automatik: Farbgruppen bilden, Wasser/Land und Höhen vorschlagen */
+  function autoDetect() {
+    const sug = G.autoSuggest(G.autoGroups(sc.rgba, sc.iw, sc.ih, 6));
+    if (!sug) { sc.auto = false; return false; }
+    sc.land = sug.land; sc.water = sug.water; sc.hs = sug.heights; sc.threshold = 40; sc.auto = true; sc.mode = 'bland';
+    return true;
+  }
   function hint() {
     const h = U.$('[data-hint]'); if (!h) return;
     h.textContent = { land: 'Tippe auf den Teppich (Land). Bei gemustertem Teppich mehrere Stellen antippen.', water: 'Tippe auf den Fußboden (Wasser).', bland: 'Mit dem Finger über Stellen malen, die Land sein sollen.', bwater: 'Mit dem Finger über Stellen malen, die Wasser sein sollen.', height: 'Optional: Tippe auf eine Farbe (z. B. braune Decke = Berg) und wähle ihre Höhenstufe.' }[sc.mode];

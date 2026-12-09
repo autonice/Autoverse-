@@ -232,5 +232,50 @@
     return out;
   };
 
+  /* Automatische Farbgruppen (k-Means in Lab, ohne KI). Liefert Gruppen mit Anteil im Bild und am Bildrand. */
+  G.autoGroups = (rgba, iw, ih, k) => {
+    k = k || 6;
+    const step = Math.max(1, Math.floor(Math.sqrt(iw * ih / 8000)));
+    const pts = [], border = [];
+    for (let y = 0; y < ih; y += step) for (let x = 0; x < iw; x += step) {
+      const p = (y * iw + x) * 4; pts.push(G.toLab(rgba[p], rgba[p + 1], rgba[p + 2]));
+      border.push(x < iw * 0.06 || y < ih * 0.06 || x >= iw * 0.94 || y >= ih * 0.94);
+    }
+    // Start: weit auseinanderliegende Farben (deterministisch)
+    const cen = [pts[Math.floor(pts.length / 2)]];
+    while (cen.length < k) { let best = 0, bd = -1; for (let i = 0; i < pts.length; i += 3) { let d = Infinity; for (const c of cen) d = Math.min(d, G.dist(pts[i], c)); if (d > bd) { bd = d; best = i; } } if (bd < 6) break; cen.push(pts[best]); }
+    const as = new Int32Array(pts.length);
+    for (let it = 0; it < 14; it++) {
+      const sum = cen.map(() => [0, 0, 0, 0]);
+      for (let i = 0; i < pts.length; i++) { let b = 0, bd = Infinity; for (let c = 0; c < cen.length; c++) { const d = G.dist(pts[i], cen[c]); if (d < bd) { bd = d; b = c; } } as[i] = b; const s2 = sum[b]; s2[0] += pts[i][0]; s2[1] += pts[i][1]; s2[2] += pts[i][2]; s2[3]++; }
+      for (let c = 0; c < cen.length; c++) if (sum[c][3]) cen[c] = [sum[c][0] / sum[c][3], sum[c][1] / sum[c][3], sum[c][2] / sum[c][3]];
+    }
+    let groups = cen.map((lab, c) => ({ lab, n: 0, b: 0, spread: 0 }));
+    const nb = border.filter(Boolean).length || 1;
+    for (let i = 0; i < pts.length; i++) { const g = groups[as[i]]; g.n++; if (border[i]) g.b++; g.spread = Math.max(g.spread, 0); }
+    // sehr ähnliche Gruppen zusammenlegen
+    groups = groups.filter((g) => g.n > 0).sort((a, b) => b.n - a.n);
+    const out = [];
+    for (const g of groups) { const t = out.find((o) => G.dist(o.lab, g.lab) < 10); if (t) { t.n += g.n; t.b += g.b; } else out.push(Object.assign({}, g)); }
+    return out.map((g) => ({ lab: g.lab, rgb: labToRgb(g.lab), share: g.n / pts.length, border: g.b / nb }));
+  };
+  function labToRgb([L, a, b]) {
+    let y = (L + 16) / 116, x = a / 500 + y, z = y - b / 200;
+    const f = (t) => (t ** 3 > 0.008856 ? t ** 3 : (t - 16 / 116) / 7.787);
+    x = 0.95047 * f(x); y = f(y); z = 1.08883 * f(z);
+    const g = (c) => Math.round(255 * Math.max(0, Math.min(1, c > 0.0031308 ? 1.055 * c ** (1 / 2.4) - 0.055 : 12.92 * c)));
+    return [g(x * 3.2406 + y * -1.5372 + z * -0.4986), g(x * -0.9689 + y * 1.8758 + z * 0.0415), g(x * 0.0557 + y * -0.204 + z * 1.057)];
+  }
+  /* Vorschlag: Wasser = Gruppe, die am meisten Bildrand füllt; Land = Rest. Höhen: größte Landfarbe = Flachland,
+     kleinere Farbflecken (Decken, Kissen) werden als höher vermutet. Nur ein Vorschlag zum Korrigieren. */
+  G.autoSuggest = (groups) => {
+    const gs = groups.filter((g) => g.share >= 0.01);
+    if (gs.length < 2) return null;
+    const water = gs.slice().sort((a, b) => b.border - a.border)[0];
+    const land = gs.filter((g) => g !== water);
+    const heights = land.length >= 2 ? land.map((g, i) => ({ lab: g.lab, rgb: g.rgb, level: i === 0 ? 0 : Math.min(G.MAXH, 1 + i * 2), auto: true })) : [];
+    return { water: [{ lab: water.lab, rgb: water.rgb }], land: land.map((g) => ({ lab: g.lab, rgb: g.rgb })), heights };
+  };
+
   AV.Grid = G;
 })(window.AV);
