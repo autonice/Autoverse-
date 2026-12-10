@@ -37,10 +37,21 @@
     db = F.getDatabase(app);
     const emu = localStorage.getItem('av-emu');   // nur für Tests
     if (emu) { F.connectAuthEmulator(auth, 'http://' + emu + ':9099', { disableWarnings: true }); F.connectDatabaseEmulator(db, emu, 9000); }
-    const cred = await withTimeout(F.signInAnonymously(auth), 15000, 'Keine Verbindung zum Online-Server. Ist das Internet an?');
+    let cred;
+    try { cred = await withTimeout(F.signInAnonymously(auth), 15000, 'Keine Verbindung zum Online-Server. Ist das Internet an?'); }
+    catch (e) { db = null; throw fbErr(e); }
     uid = O.uid = cred.user.uid;
     F.onValue(F.ref(db, '.info/connected'), (s) => { O.connected = !!s.val(); changed(); });
   }
+  /* Firebase-Fehler verständlich machen (statt sie zu verschlucken) */
+  const fbErr = (e) => {
+    const m = String((e && (e.code || e.message)) || e);
+    if (/permission/i.test(m)) return new C.GameError('Firebase lehnt den Zugriff ab. Wahrscheinlich sind die Sicherheitsregeln noch nicht veröffentlicht: Firebase-Konsole → Realtime Database → Regeln → Block einfügen → Veröffentlichen.');
+    if (/admin-restricted|operation-not-allowed/i.test(m)) return new C.GameError('Anonyme Anmeldung ist in Firebase nicht aktiviert: Authentication → Anmeldemethode → Anonym einschalten.');
+    if (/network|offline|unavailable/i.test(m)) return new C.GameError('Keine Verbindung zu Firebase. Ist das Internet an?');
+    return e instanceof C.GameError ? e : new C.GameError('Firebase-Fehler: ' + m);
+  };
+  O.fbErr = fbErr;
   const r = (p) => F.ref(db, 'games/' + O.code + (p ? '/' + p : ''));
   const listen = (q, fn, kind) => { const u = (kind === 'added' ? F.onChildAdded : F.onValue)(q, fn, (e) => { console.warn(e); O.error = 'Zugriff verweigert (' + (e.code || e.message) + ')'; changed(); }); unsubs.push(u); return u; };
 
@@ -128,13 +139,15 @@
     if (!C.players().length) fail('Lege zuerst Spieler an.');
     await init();
     let code = null;
-    for (let i = 0; i < 8 && !code; i++) {
-      const c = newCode(); O.code = c;
-      const s = await F.get(r('meta')).catch(() => null);
-      if (s && !s.exists()) code = c;
-    }
-    if (!code) fail('Konnte keinen freien Spielcode finden. Bitte nochmal versuchen.');
-    await F.set(r('meta'), { hostUid: uid, name: C.state.name, created: Date.now(), hostOnline: true, players: playerList() });
+    try {
+      for (let i = 0; i < 8 && !code; i++) {
+        const c = newCode(); O.code = c;
+        const s = await withTimeout(F.get(r('meta')), 15000, 'Firebase antwortet nicht. Ist das Internet an?');
+        if (!s.exists()) code = c;
+      }
+      if (!code) fail('Konnte keinen freien Spielcode finden. Bitte nochmal versuchen.');
+      await F.set(r('meta'), { hostUid: uid, name: C.state.name, created: Date.now(), hostOnline: true, players: playerList() });
+    } catch (e) { O.code = null; throw fbErr(e); }
     setSess({ mode: 'host', code, saveId: C.state.id });
     await hostAttach();
     return code;
@@ -206,7 +219,8 @@
     code = String(code || '').replace(/\D/g, '');
     if (code.length !== 6) fail('Der Spielcode hat 6 Ziffern.');
     await init(); O.code = code;
-    const m = await F.get(r('meta'));
+    let m;
+    try { m = await withTimeout(F.get(r('meta')), 15000, 'Firebase antwortet nicht. Ist das Internet an?'); } catch (e) { O.code = null; throw fbErr(e); }
     if (!m.exists()) { O.code = null; fail('Kein Spiel mit diesem Code gefunden.'); }
     return m.val();
   };
@@ -214,7 +228,7 @@
     const meta = await O.lookup(code);
     if (meta.hostUid === uid) fail('Dieses Gerät ist selbst der Spielleiter.');
     if (!(meta.players || []).some((p) => p.id === playerId)) fail('Bitte dein Spielerprofil wählen.');
-    await F.set(r('devices/' + uid + '/hello'), { name: String(deviceName || 'Gerät').slice(0, 40), playerId, ts: Date.now() });
+    try { await F.set(r('devices/' + uid + '/hello'), { name: String(deviceName || 'Gerät').slice(0, 40), playerId, ts: Date.now() }); } catch (e) { throw fbErr(e); }
     setSess({ mode: 'client', code: O.code, playerId });
     await clientAttach();
   };
