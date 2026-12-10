@@ -29,7 +29,7 @@
   UI.navCount = 0;
 
   const NAV = [['home', 'Zentrale'], ['players', 'Spieler'], ['cars', 'Garage'], ['market', 'Markt'], ['world', 'Welt'], ['more', 'Mehr']];
-  const NAV_OF = { player: 'players', car: 'cars', scan: 'cars', auction: 'market', scanmap: 'world', lands: 'world', events: 'more', rules: 'more', powers: 'more', saves: 'more', settings: 'more', work: 'home', setup: 'home', world3d: 'world', bank: 'home', online: 'more' };
+  const NAV_OF = { player: 'players', car: 'cars', scan: 'cars', auction: 'market', scanmap: 'world', lands: 'world', events: 'more', rules: 'more', powers: 'more', saves: 'more', settings: 'more', work: 'home', setup: 'home', world3d: 'world', bank: 'home', online: 'more', business: 'more', company: 'more' };
 
   UI.render = (keepScroll) => {
     const { view, param } = UI.parseHash();
@@ -109,7 +109,10 @@
 
   UI.playerChips = (name, selected, opts) => {
     opts = opts || {};
-    const list = C.players().filter((p) => !(opts.exclude || []).includes(p.id));
+    let list = C.players();
+    // V3: Unternehmen als Konten. 'act' = nur Firmen, für die man handeln darf (online: eigene)
+    if (opts.companies && C.companies) { const O = AV.Online; list = list.concat(C.companies().filter((c) => opts.companies !== 'act' || !O || O.mode !== 'client' || c.ownerId === O.playerId)); }
+    list = list.filter((p) => !(opts.exclude || []).includes(p.id));
     let html = '<div class="pick" data-pick="' + esc(name) + '">';
     if (opts.bank) html += '<button type="button" data-val="" class="' + (!selected ? 'on' : '') + '"><span class="avatar sm">🏦</span>' + esc(opts.bank) + '</button>';
     list.forEach((p) => { html += '<button type="button" data-val="' + esc(p.id) + '" class="' + (selected === p.id ? 'on' : '') + '">' + UI.avatar(p, 'sm') + '<span style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(p.name) + '</span>' + (opts.balance ? '<span class="small muted">' + U.money(p.balance) + '</span>' : '') + '</button>'; });

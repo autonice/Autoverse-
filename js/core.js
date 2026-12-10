@@ -3,7 +3,7 @@
   'use strict';
   const U = AV.U, D = AV.D, DB = AV.DB, G = AV.Grid;
   const C = {};
-  const SCHEMA = 4;
+  const SCHEMA = 5;
 
   class GameError extends Error {}
   C.GameError = GameError;
@@ -32,7 +32,11 @@
     startCars: 2,            // Startautos pro Spieler (Einrichtungsassistent)
     baseSalaryOn: true,      // Grundgehalt der Weltbank pro Spielrunde
     baseSalary: 1000,
-    buybackPct: 60           // Händler kauft Gebrauchtwagen für x % des Werts (mal Zustand)
+    buybackPct: 60,          // Händler kauft Gebrauchtwagen für x % des Werts (mal Zustand)
+    loansOn: true,           // V3: Kredite der Weltbank
+    loanRate: 10,            // Zinsen in % auf den Kreditbetrag (fest, einmalig)
+    loanMax: 50000,          // höchstens so viel offene Kredite pro Konto
+    loanRounds: 5            // vorgeschlagene Laufzeit in Runden
   });
   C.emptyMap = () => ({ w: 0, h: 0, cells: '', heights: '', islands: [], plots: [], markers: [], lines: [], islandSeq: 0 });
 
@@ -46,7 +50,7 @@
     players: [], cars: [], powers: U.clone(D.POWERS),
     listings: [], auctions: [], tx: [], events: [], usedKeys: [],
     products: [], sales: [], contracts: [], dealer: { offer: [] }, round: 1, setupDone: false,
-    bank: { balance: 0, supply: 0, salaryRound: 0 }, offers: [],
+    bank: { balance: 0, supply: 0, salaryRound: 0 }, offers: [], companies: [], rents: [], loans: [],
     rules: D.DEFAULT_RULES.map(([cat, title, text]) => ({ id: U.uid('r'), cat, title, text })),
     map: C.emptyMap()
   });
@@ -56,7 +60,7 @@
     if (!d || typeof d !== 'object') fail('Ungültiger Spielstand.');
     const def = C.newGameData(d.name);
     const oldSchema = d.schema || 1;
-    for (const k of ['players', 'cars', 'powers', 'listings', 'auctions', 'tx', 'events', 'rules', 'usedKeys', 'products', 'sales', 'contracts', 'offers']) if (!Array.isArray(d[k])) d[k] = def[k];
+    for (const k of ['players', 'cars', 'powers', 'listings', 'auctions', 'tx', 'events', 'rules', 'usedKeys', 'products', 'sales', 'contracts', 'offers', 'companies', 'rents', 'loans']) if (!Array.isArray(d[k])) d[k] = def[k];
     if (!d.dealer || !Array.isArray(d.dealer.offer)) d.dealer = { offer: [] };
     if (!(d.round >= 1)) d.round = 1;
     d.settings = Object.assign(C.defaultSettings(), d.settings || {});
@@ -284,7 +288,12 @@
   C.rarity = (key) => C.state.settings.rarities.find((r) => r.key === key) || C.state.settings.rarities[0];
   C.rarityIndex = (key) => Math.max(0, C.state.settings.rarities.findIndex((r) => r.key === key));
   C.ownerName = (id) => (id ? C.playerName(id) : 'Autohändler');
-  C.playerName = (id) => { if (!id) return 'Weltbank'; const p = C.player(id); return p ? p.name + (p.deleted ? ' (gelöscht)' : '') : 'Unbekannt'; };
+  /* V3: Unternehmen haben ein eigenes Konto. acct = Spieler oder Unternehmen. */
+  C.company = (id) => (C.state.companies || []).find((c) => c.id === id);
+  C.companies = () => (C.state.companies || []).filter((c) => !c.closed);
+  C.acct = (id) => C.player(id) || C.company(id);
+  C.isCompany = (id) => !!C.company(id);
+  C.playerName = (id) => { if (!id) return 'Weltbank'; const p = C.player(id); if (p) return p.name + (p.deleted ? ' (gelöscht)' : ''); const c = C.company(id); return c ? (c.logo || '🏢') + ' ' + c.name + (c.closed ? ' (aufgelöst)' : '') : 'Unbekannt'; };
 
   const intAmount = (v, label, allowZero) => {
     const n = typeof v === 'number' ? v : U.parseAmount(v);
@@ -308,7 +317,7 @@
     const net = {};
     const mint = spec.mint > 0 ? intAmount(spec.mint) : 0, burn = spec.burn > 0 ? intAmount(spec.burn) : 0;
     let bankDelta = mint - burn;
-    const checkPlayer = (id) => { if (id == null) return; const p = C.player(id); if (!p || p.deleted) fail('Spieler existiert nicht.'); };
+    const checkPlayer = (id) => { if (id == null) return; const p = C.acct(id); if (!p || p.deleted || p.closed) fail(C.isCompany(id) ? 'Das Unternehmen gibt es nicht mehr.' : 'Spieler existiert nicht.'); };
     for (const m of money) {
       intAmount(m.amount);
       checkPlayer(m.from); checkPlayer(m.to);
@@ -318,7 +327,7 @@
     }
     if (s.bank.balance + bankDelta < 0) fail('Die Weltbank hat nicht genug Geld (' + U.money(s.bank.balance) + ' vorhanden, ' + U.money(-bankDelta) + ' benötigt).');
     for (const [pid, delta] of Object.entries(net)) {
-      const p = C.player(pid);
+      const p = C.acct(pid);
       if (p.balance + delta < 0) fail(p.name + ' hat nicht genug Guthaben (' + U.money(p.balance) + ' vorhanden, ' + U.money(-delta) + ' benötigt).');
     }
     const seenCars = new Set();
@@ -339,8 +348,8 @@
     // Ausführen
     s.bank.balance += bankDelta; s.bank.supply += mint - burn;
     for (const m of money) {
-      if (m.from) C.player(m.from).balance -= m.amount;
-      if (m.to) C.player(m.to).balance += m.amount;
+      if (m.from) C.acct(m.from).balance -= m.amount;
+      if (m.to) C.acct(m.to).balance += m.amount;
     }
     for (const c of cars) {
       const car = C.car(c.carId); car.ownerId = c.to || null;
@@ -348,7 +357,7 @@
       s.dealer.offer = s.dealer.offer.filter((id) => id !== car.id);
       car.log.unshift({ ts: Date.now(), text: 'Besitzer: ' + C.playerName(c.from) + ' → ' + C.playerName(c.to) });
     }
-    for (const l of lands) { const item = C.landItem(l.kind, l.id); item.ownerId = l.to || null; s.products = s.products.filter((p) => !(p.kind === 'land' && p.ref.id === l.id)); }
+    for (const l of lands) { const item = C.landItem(l.kind, l.id); item.ownerId = l.to || null; s.products = s.products.filter((p) => !(p.kind === 'land' && p.ref.id === l.id)); if (C.afterLandMove) C.afterLandMove(s, l.kind, l.id, l.from || null, l.to || null); }
     const tx = {
       id: U.uid('t'), ts: Date.now(), type: spec.type || 'transfer', title: spec.title || '', note: spec.note || '',
       money: money.map((m) => ({ from: m.from || null, to: m.to || null, amount: m.amount })),
@@ -374,6 +383,7 @@
   C.reverse = (txId, key) => C.mutate((s) => {
     const tx = s.tx.find((t) => t.id === txId); if (!tx) fail('Buchung nicht gefunden.');
     if (!C.canReverse(tx)) fail('Diese Buchung kann nicht storniert werden.');
+    if (C.beforeReverse) C.beforeReverse(s, tx);
     const r = C.commit({
       type: 'reversal', key, reversalOf: tx.id, mint: tx.burn || 0, burn: tx.mint || 0,
       title: 'Storno: ' + (tx.title || C.TX_TYPES[tx.type] || ''),
@@ -382,6 +392,7 @@
       lands: tx.lands.map((l) => ({ kind: l.kind, id: l.id, from: l.to, to: l.from }))
     });
     tx.reversedBy = r.id;
+    if (C.afterReverse) C.afterReverse(s, tx);
     if (tx.meta && tx.meta.auctionId) { const a = s.auctions.find((x) => x.id === tx.meta.auctionId); if (a) a.note = 'Ergebnis storniert'; }
     if (tx.meta && tx.meta.workshop) { const car = C.car(tx.meta.workshop.carId); if (car) car.log.unshift({ ts: Date.now(), text: 'Werkstatt-Zahlung storniert (Werte bleiben)' }); }
     return r;
@@ -409,6 +420,7 @@
   /* Löschen: Autos und Gebiete werden besitzerlos, Angebote und Auktionen beendet. Verlauf bleibt lesbar. */
   C.deletePlayer = (id) => C.mutate((s) => {
     const p = C.player(id); if (!p) fail('Spieler nicht gefunden.');
+    if (C.beforePlayerDelete) C.beforePlayerDelete(s, id);
     if (p.balance > 0) C.commit({ type: 'leave', title: 'Restguthaben von ' + p.name + ' an die Weltbank', money: [{ from: p.id, to: null, amount: p.balance }] });
     s.products = s.products.filter((l) => l.sellerId !== id);
     s.contracts.forEach((k) => { if ((k.employerId === id || k.employeeId === id) && (k.status === 'active' || k.status === 'open')) { k.status = 'ended'; k.history.unshift({ ts: Date.now(), text: 'Beendet, weil ' + p.name + ' gelöscht wurde' }); } });

@@ -19,8 +19,9 @@
 
   C.saveProduct = (d) => C.mutate((s) => {
     const name = String(d.name || '').trim(); if (!name) fail('Bitte einen Produktnamen eingeben.');
-    const seller = C.player(d.sellerId); if (!seller || seller.deleted) fail('Bitte den Verkäufer wählen.');
+    const seller = C.acct(d.sellerId); if (!seller || seller.deleted || seller.closed) fail('Bitte den Verkäufer wählen.');
     const kind = d.kind || 'item';
+    if (kind !== 'item' && C.isCompany(d.sellerId)) fail('Unternehmen verkaufen in dieser Version nur Waren und Dienstleistungen, keine Autos oder Gebiete.');
     const price = d.autoPrice ? 0 : int(d.price === '' || d.price == null ? 0 : d.price, 'Preis', true);
     let qty = d.qty === '' || d.qty == null ? null : int(d.qty, 'Menge', true);
     const discount = U.clamp(Math.round(Number(d.discount) || 0), 0, 100);
@@ -46,12 +47,13 @@
 
   /* Warenkorb kaufen: alles oder nichts. items = [{productId, qty}] */
   C.checkout = (buyerId, items, key) => C.mutate((s) => {
-    const buyer = C.player(buyerId); if (!buyer || buyer.deleted) fail('Bitte den Käufer wählen.');
+    const buyer = C.acct(buyerId); if (!buyer || buyer.deleted || buyer.closed) fail('Bitte den Käufer wählen.');
     if (!items.length) fail('Der Warenkorb ist leer.');
     const money = [], cars = [], lands = [], lines = [];
     for (const it of items) {
       const p = C.product(it.productId); if (!p || !p.active) fail('Ein Angebot gibt es nicht mehr.');
       if (p.sellerId === buyerId) fail('Man kann nicht im eigenen Shop einkaufen (' + p.name + ').');
+      if (p.kind !== 'item' && C.isCompany(buyerId)) fail('Unternehmen können in dieser Version keine Autos oder Gebiete besitzen (' + p.name + ').');
       const q = int(it.qty, 'Menge'); if (q > C.inStock(p)) fail('Von „' + p.name + '“ sind nur ' + C.inStock(p) + ' Stück verfügbar.');
       const unit = C.unitPrice(p), total = unit * q;
       if (total > 0) money.push({ from: buyerId, to: p.sellerId, amount: total });
@@ -193,7 +195,8 @@
 
   C.saveContract = (d) => C.mutate((s) => {
     const title = String(d.title || '').trim(); if (!title) fail('Bitte die Tätigkeit eingeben.');
-    const emp = C.player(d.employerId); if (!emp || emp.deleted) fail('Bitte den Arbeitgeber wählen.');
+    const emp = C.acct(d.employerId); if (!emp || emp.deleted || emp.closed) fail('Bitte den Arbeitgeber wählen.');
+    if (d.employeeId && C.company(d.employerId) && C.company(d.employerId).ownerId === d.employeeId) fail('Der Inhaber kann nicht sein eigener Mitarbeiter sein.');
     if (d.employeeId && d.employeeId === d.employerId) fail('Arbeitgeber und Mitarbeiter müssen verschiedene Spieler sein.');
     if (d.employeeId && (!C.player(d.employeeId) || C.player(d.employeeId).deleted)) fail('Mitarbeiter nicht gefunden.');
     const salary = int(d.salary, 'Gehalt', true);
@@ -220,7 +223,7 @@
   C.acceptJob = (id, employeeId) => C.mutate(() => {
     const k = C.contract(id); if (!k || k.status !== 'open') fail('Dieser Auftrag ist nicht mehr offen.');
     if (!employeeId) fail('Bitte wählen, wer den Auftrag annimmt.');
-    if (employeeId === k.employerId) fail('Man kann seinen eigenen Auftrag nicht annehmen.');
+    if (employeeId === k.employerId || (C.company(k.employerId) && C.company(k.employerId).ownerId === employeeId)) fail('Man kann seinen eigenen Auftrag nicht annehmen.');
     k.employeeId = employeeId; k.status = 'active'; k.startRound = C.state.round;
     hist(k, 'Angenommen von ' + C.playerName(employeeId));
   });
@@ -228,8 +231,8 @@
   const pay = (s, k, amount, reason, key) => {
     if (s.usedKeys.includes(key) || k.payments.some((p) => p.key === key) || k.pending.some((p) => p.key === key)) return { dup: true };
     if (amount <= 0) { k.payments.unshift({ ts: Date.now(), amount: 0, reason, key, txId: null }); s.usedKeys.push(key); return { paid: true }; }
-    const emp = C.player(k.employerId);
-    if (!emp || emp.deleted || emp.balance < amount) { k.pending.push({ id: U.uid('op'), amount, reason, key, created: Date.now() }); hist(k, 'Offene Zahlung: ' + reason + ' (' + U.money(amount) + ')'); return { pending: true }; }
+    const emp = C.acct(k.employerId);
+    if (!emp || emp.deleted || emp.closed || emp.balance < amount) { k.pending.push({ id: U.uid('op'), amount, reason, key, created: Date.now() }); hist(k, 'Offene Zahlung: ' + reason + ' (' + U.money(amount) + ')'); return { pending: true }; }
     const tx = C.commit({ type: 'salary', key, title: 'Lohn: ' + k.title, note: reason, money: [{ from: k.employerId, to: k.employeeId, amount }], meta: { contractId: k.id } });
     k.payments.unshift({ ts: Date.now(), amount, reason, key, txId: tx.id });
     return { paid: true, tx };
@@ -249,7 +252,7 @@
   C.payPending = (contractId, pendingId) => C.mutate((s) => {
     const k = C.contract(contractId); if (!k) fail('Vertrag nicht gefunden.');
     const op = k.pending.find((p) => p.id === pendingId); if (!op) fail('Diese Zahlung ist nicht mehr offen.');
-    const emp = C.player(k.employerId);
+    const emp = C.acct(k.employerId);
     if (!emp || emp.balance < op.amount) fail(C.playerName(k.employerId) + ' hat noch nicht genug Guthaben (' + U.money(emp ? emp.balance : 0) + ' von ' + U.money(op.amount) + ').');
     const tx = C.commit({ type: 'salary', key: op.key, title: 'Lohn: ' + k.title, note: op.reason + ' (nachgezahlt)', money: [{ from: k.employerId, to: k.employeeId, amount: op.amount }], meta: { contractId: k.id } });
     k.pending = k.pending.filter((p) => p !== op);
@@ -274,6 +277,7 @@
       if (!r.dup) k.roundsPaid++;
       if (k.rounds && k.roundsPaid >= k.rounds) { k.status = 'ended'; hist(k, 'Vertragsdauer abgelaufen (' + k.rounds + ' Runden)'); out.ended++; }
     });
+    (C.roundHooks || []).forEach((h) => h(s, round, out));
     s.round = round + 1;
     out.base = payBaseSalary(s);
     return out;
@@ -309,9 +313,9 @@
 
   /* Prüfung des Geldkreislaufs: Spieler + Weltbank muss genau der erzeugten Geldmenge entsprechen */
   C.moneyCheck = () => {
-    const s = C.state, players = C.players().reduce((a, p) => a + p.balance, 0);
-    const total = players + s.bank.balance;
-    return { players, bank: s.bank.balance, total, supply: s.bank.supply, ok: total === s.bank.supply };
+    const s = C.state, players = C.players().reduce((a, p) => a + p.balance, 0), companies = C.companies().reduce((a, c) => a + c.balance, 0);
+    const total = players + companies + s.bank.balance;
+    return { players, companies, bank: s.bank.balance, total, supply: s.bank.supply, ok: total === s.bank.supply };
   };
   /* Einnahmen und Ausgaben der Weltbank in einer Runde */
   C.bankRound = (round) => {

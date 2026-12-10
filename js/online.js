@@ -56,7 +56,8 @@
   const listen = (q, fn, kind) => { const u = (kind === 'added' ? F.onChildAdded : F.onValue)(q, fn, (e) => { console.warn(e); O.error = 'Zugriff verweigert (' + (e.code || e.message) + ')'; changed(); }); unsubs.push(u); return u; };
 
   /* ---------- Berechtigungen für Mitspieler: was darf Spieler P? ---------- */
-  const own = (pid, P, what) => { if (pid !== P) fail('Das darfst du nur für dein eigenes Profil (' + what + ').'); };
+  const own = (pid, P, what) => { if (!C.controls(P, pid)) fail('Das darfst du nur für dein eigenes Profil oder deine Unternehmen (' + what + ').'); };
+  const host = () => fail('Das darf nur der Spielleiter.');
   const carOf = (id) => { const c = C.car(id); if (!c) fail('Fahrzeug nicht gefunden.'); return c; };
   const PERMS = {
     transfer: (P, from) => own(from, P, 'Überweisung'),
@@ -86,6 +87,20 @@
     proposeTrade: (P, d) => { own(d && d.a, P, 'Handel'); },
     acceptTrade: (P, id) => { const o = C.offer(id); own(o && o.b, P, 'Handel'); },
     declineTrade: (P, id) => { const o = C.offer(id); if (!o || (o.a !== P && o.b !== P)) fail('Das ist nicht dein Handelsangebot.'); },
+    // V3 Business & Banking
+    createCompany: (P, d) => { if (!d || d.ownerId !== P) fail('Du kannst nur für dich selbst ein Unternehmen gründen.'); if (d.photoId) fail('Fotos fügt der Spielleiter hinzu.'); },
+    updateCompany: (P, id, patch) => { const co = C.company(id); if (!co || co.ownerId !== P) fail('Das ist nicht dein Unternehmen.'); if (patch && patch.photoId !== undefined) fail('Fotos ändert der Spielleiter.'); },
+    companyMove: (P, id) => { const co = C.company(id); if (!co || co.ownerId !== P) fail('Das ist nicht dein Unternehmen.'); },
+    closeCompany: (P, id) => { const co = C.company(id); if (!co || co.ownerId !== P) fail('Das ist nicht dein Unternehmen.'); },
+    offerRent: (P, d) => { const pl = d && C.landItem('plot', d.plotId); own(pl && pl.ownerId, P, 'Vermietung'); if (d.direct) fail('Der Mieter muss das Angebot selbst annehmen.'); },
+    acceptRent: (P, id, tenantId) => own(tenantId, P, 'Miete'),
+    payRentPending: (P, id) => { const r = C.rent(id); own(r && r.tenantId, P, 'Miete'); },
+    extendRent: (P, id) => { const r = C.rent(id); own(r && r.landlordId, P, 'Vermietung'); },
+    endRent: (P, id) => { const r = C.rent(id); if (!r || !(C.controls(P, r.landlordId) || C.controls(P, r.tenantId))) fail('Das ist nicht dein Mietvertrag.'); },
+    requestLoan: (P, d) => own(d && d.borrowerId, P, 'Kredit'),
+    repayLoan: (P, id) => { const l = C.loan(id); own(l && l.borrowerId, P, 'Kredit'); },
+    declineLoan: (P, id) => { const l = C.loan(id); own(l && l.borrowerId, P, 'Kredit'); },
+    approveLoan: () => host(),
     updateCar: (P, id, patch) => { own(carOf(id).ownerId, P, 'Auto'); if (Object.keys(patch || {}).some((k) => !['name', 'notes'].includes(k))) fail('Du darfst nur Name und Notizen deines Autos ändern.'); }
   };
   O.PERMS = PERMS;
@@ -121,11 +136,15 @@
      Autos, Markt, Auktionen und Karte sind für alle sichtbar (das echte Spiel liegt ja auch offen auf dem Tisch). */
   const filterFor = (s, P) => {
     const d = JSON.parse(JSON.stringify(s));
-    const inv = (t) => t.money.some((m) => m.from === P || m.to === P) || t.cars.some((c) => c.from === P || c.to === P) || t.lands.some((l) => l.from === P || l.to === P);
+    const mine = new Set([P].concat((d.companies || []).filter((c) => c.ownerId === P).map((c) => c.id))), M = (id) => mine.has(id);
+    const inv = (t) => t.money.some((m) => M(m.from) || M(m.to)) || t.cars.some((c) => M(c.from) || M(c.to)) || t.lands.some((l) => M(l.from) || M(l.to));
     d.players = d.players.map((p) => (p.id === P ? p : { id: p.id, name: p.name, avatar: p.avatar, color: p.color, photoId: p.photoId || null, deleted: p.deleted, balance: 0, startCapital: 0, hidden: true }));
     d.tx = d.tx.filter(inv).slice(0, 300);
-    d.sales = d.sales.filter((x) => x.sellerId === P || x.buyerId === P);
-    d.contracts = d.contracts.filter((k) => k.employerId === P || k.employeeId === P || k.status === 'open');
+    d.sales = d.sales.filter((x) => M(x.sellerId) || M(x.buyerId));
+    d.contracts = d.contracts.filter((k) => M(k.employerId) || M(k.employeeId) || k.status === 'open');
+    d.companies = (d.companies || []).map((c) => (M(c.id) ? c : Object.assign({}, c, { balance: 0, hidden: true, history: [] })));
+    d.rents = (d.rents || []).filter((r) => M(r.landlordId) || M(r.tenantId) || (r.status === 'open' && !r.tenantId));
+    d.loans = (d.loans || []).filter((l) => M(l.borrowerId));
     d.offers = (d.offers || []).filter((o) => o.a === P || o.b === P);
     d.bank = { balance: d.bank.balance, supply: 0, salaryRound: d.bank.salaryRound };
     d.usedKeys = []; d.listings = []; d.activePlayerId = P;

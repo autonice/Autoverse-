@@ -147,7 +147,7 @@
       const box = U.$('[data-f]', s.el);
       const ref = d.kind === 'car' && d.ref ? C.car(d.ref.carId) : null;
       box.innerHTML =
-        (isNew ? '<label class="f"><span>Verkäufer</span></label>' + UI.playerChips('seller', d.sellerId) + '<div style="height:12px"></div>' : '') +
+        (isNew ? '<label class="f"><span>Verkäufer</span></label>' + UI.playerChips('seller', d.sellerId, { companies: 'act' }) + '<div style="height:12px"></div>' : '') +
         (isNew ? '<div class="chips" data-pick="kind" style="margin-bottom:12px">' + Object.entries(kindName).map(([k, l]) => '<button type="button" data-val="' + k + '" class="' + (d.kind === k ? 'on' : '') + '">' + esc(l) + '</button>').join('') + '</div>' : '') +
         refOptions() +
         (d.kind === 'item' ? '<div class="row" style="margin-bottom:12px">' + (photoId ? '<img data-photo="' + esc(photoId) + '" style="width:64px;height:64px;border-radius:12px;object-fit:cover">' : '<span class="avatar" style="width:64px;height:64px;border-radius:12px">📦</span>') +
@@ -184,7 +184,7 @@
       (p.desc ? '<p style="white-space:pre-wrap">' + esc(p.desc) + '</p>' : '') +
       (p.kind === 'car' ? '<button class="btn sm ghost" data-act="carinfo">🚗 Fahrzeugdetails ansehen</button>' : '') +
       (max > 0 && p.active ? (p.kind === 'item' ? '<div class="row" style="margin:14px 0"><span class="grow">Menge</span><button class="btn sm" data-act="minus">−</button><b data-q style="min-width:34px;text-align:center;font-size:20px">1</b><button class="btn sm" data-act="plus">＋</button></div>' : '') +
-        '<label class="f" style="margin-top:12px"><span>Käufer</span></label>' + UI.playerChips('buyer', ap && ap.id !== p.sellerId ? ap.id : null, { exclude: [p.sellerId], balance: true }) +
+        '<label class="f" style="margin-top:12px"><span>Käufer</span></label>' + UI.playerChips('buyer', ap && ap.id !== p.sellerId ? ap.id : null, { exclude: [p.sellerId], balance: true, companies: p.kind === 'item' ? 'act' : false }) +
         '<div class="summary" style="margin-top:14px" data-sum></div><div class="err"></div>' +
         '<div class="btnrow" style="margin-top:12px"><button class="btn" data-act="tocart">🛒 In den Warenkorb</button><button class="btn pri" data-act="buy">Sofort kaufen</button></div>'
         : '<div class="empty">Dieses Angebot ist gerade nicht verfügbar.</div>'), {
@@ -225,7 +225,7 @@
       U.$('[data-c]', s.el).innerHTML = items.length ?
         '<div class="list">' + items.map((x) => '<div class="item"><div class="mid"><div class="t">' + x.i.qty + '× ' + esc(x.p.name) + '</div><div class="s">Shop von ' + esc(C.playerName(x.p.sellerId)) + '</div></div><div class="r">' + U.money(C.unitPrice(x.p) * x.i.qty) + '</div><button class="btn sm ghost" data-act="rm" data-id="' + esc(x.p.id) + '" aria-label="Entfernen">✕</button></div>').join('') + '</div>' +
         '<div class="summary" style="margin:12px 0"><div class="line"><span>Summe</span><b style="font-size:20px">' + U.money(total) + '</b></div></div>' +
-        '<label class="f"><span>Wer bezahlt?</span></label>' + UI.playerChips('buyer', ap ? ap.id : null, { balance: true }) +
+        '<label class="f"><span>Wer bezahlt?</span></label>' + UI.playerChips('buyer', ap ? ap.id : null, { balance: true, companies: 'act' }) +
         '<div class="err"></div><button class="btn pri block" style="margin-top:12px" data-act="pay">Alles kaufen</button><button class="btn ghost block" style="margin-top:8px" data-act="clear">Warenkorb leeren</button>'
         : UI.empty('🛒', 'Der Warenkorb ist leer.');
       UI.bindPicks(U.$('[data-c]', s.el));
@@ -265,10 +265,10 @@
   };
   A.nextRound = async () => {
     const s = C.state, due = s.contracts.filter((k) => k.status === 'active' && k.payType === 'round');
-    const ok = await UI.confirm({ title: 'Runde ' + s.round + ' beenden?', html: '<p class="muted">Danach beginnt Runde ' + (s.round + 1) + '.</p>' + (due.length ? '<div class="summary">' + due.map((k) => '<div class="line"><span>' + esc(C.playerName(k.employerId)) + ' → ' + esc(C.playerName(k.employeeId)) + '<br><span class="small muted">' + esc(k.title) + '</span></span><b>' + U.money(k.salary) + '</b></div>').join('') + '</div><p class="small muted">Reicht das Guthaben nicht, bleibt das Gehalt als offene Zahlung stehen.</p>' : '<p class="small muted">Es sind keine Rundengehälter fällig.</p>') + (s.settings.baseSalaryOn ? (() => { const need = C.players().reduce((a, p) => a + C.salaryOf(p), 0); return '<p class="small">🏦 Grundgehalt aus der Weltbank: <b>' + U.money(need) + '</b> (Reserve ' + U.money(s.bank.balance) + ')' + (need > s.bank.balance ? ' <span class="neg">· reicht nicht, wird gleichmäßig gekürzt</span>' : '') + '</p>'; })() : '<p class="small muted">Grundgehalt ist ausgeschaltet.</p>'), ok: 'Nächste Runde' });
+    const ok = await UI.confirm({ title: 'Runde ' + s.round + ' beenden?', html: '<p class="muted">Danach beginnt Runde ' + (s.round + 1) + '.</p>' + (due.length ? '<div class="summary">' + due.map((k) => '<div class="line"><span>' + esc(C.playerName(k.employerId)) + ' → ' + esc(C.playerName(k.employeeId)) + '<br><span class="small muted">' + esc(k.title) + '</span></span><b>' + U.money(k.salary) + '</b></div>').join('') + '</div><p class="small muted">Reicht das Guthaben nicht, bleibt das Gehalt als offene Zahlung stehen.</p>' : '<p class="small muted">Es sind keine Rundengehälter fällig.</p>') + (s.settings.baseSalaryOn ? (() => { const need = C.players().reduce((a, p) => a + C.salaryOf(p), 0); return '<p class="small">🏦 Grundgehalt aus der Weltbank: <b>' + U.money(need) + '</b> (Reserve ' + U.money(s.bank.balance) + ')' + (need > s.bank.balance ? ' <span class="neg">· reicht nicht, wird gleichmäßig gekürzt</span>' : '') + '</p>'; })() : '<p class="small muted">Grundgehalt ist ausgeschaltet.</p>') + (UI.roundExtra ? UI.roundExtra() : ''), ok: 'Nächste Runde' });
     if (!ok) return;
     const r = UI.run(() => C.nextRound());
-    if (r) UI.toast('Runde ' + (r.round + 1) + ' · ' + r.paid + ' Gehälter gezahlt' + (r.pending ? ', ' + r.pending + ' offen' : '') + (r.base && r.base.paid ? ' · Grundgehalt ' + U.money(r.base.sum) + (r.base.short ? ' (gekürzt)' : '') : r.base && !r.base.off ? ' · kein Grundgehalt (Weltbank leer)' : ''), { ms: 5000 });
+    if (r) UI.toast('Runde ' + (r.round + 1) + ' · ' + r.paid + ' Gehälter gezahlt' + (r.pending ? ', ' + r.pending + ' offen' : '') + (r.base && r.base.paid ? ' · Grundgehalt ' + U.money(r.base.sum) + (r.base.short ? ' (gekürzt)' : '') : r.base && !r.base.off ? ' · kein Grundgehalt (Weltbank leer)' : '') + (UI.roundExtraToast ? UI.roundExtraToast(r) : ''), { ms: 5000 });
   };
   A.newContract = (t) => UI.contractSheet(null, t && t.dataset.job ? { job: true } : { employerId: t && t.dataset.employer, employeeId: t && t.dataset.employee });
   A.contract = (t) => UI.contractDetail(t.dataset.id);
@@ -278,7 +278,7 @@
     const job = k ? !k.employeeId && k.status === 'open' : !!opts.job;
     const d = k ? U.clone(k) : { employerId: opts.employerId || (ap ? ap.id : null), employeeId: opts.employeeId || null, title: '', desc: '', salary: '', payType: job ? 'task' : 'round', rounds: '' };
     const s = UI.sheet('<h2>' + (k ? 'Vertrag ändern' : job ? 'Auftrag ausschreiben' : 'Neuer Arbeitsvertrag') + '</h2>' +
-      (k ? '' : '<label class="f"><span>Arbeitgeber (zahlt)</span></label>' + UI.playerChips('employer', d.employerId) + '<div style="height:12px"></div>' +
+      (k ? '' : '<label class="f"><span>Arbeitgeber (zahlt)</span></label>' + UI.playerChips('employer', d.employerId, { companies: 'act' }) + '<div style="height:12px"></div>' +
         (job ? '' : '<label class="f"><span>Mitarbeiter (bekommt Geld)</span></label>' + UI.playerChips('employee', d.employeeId) + '<div style="height:12px"></div>')) +
       '<label class="f"><span>Tätigkeit</span><input class="in" name="title" list="jobs" value="' + esc(d.title) + '" maxlength="50" placeholder="z. B. Brücke bauen"><datalist id="jobs">' + C.JOB_EXAMPLES.map((j) => '<option value="' + esc(j) + '">').join('') + '</datalist></label>' +
       '<label class="f"><span>Aufgabenbeschreibung (optional)</span><textarea class="in" name="desc" maxlength="300">' + esc(d.desc || '') + '</textarea></label>' +
@@ -419,8 +419,10 @@
       '<div class="sec"><h2>Geldkreislauf</h2></div><div class="card"><div class="summary">' +
       '<div class="line"><span>Gesamtes Spielgeld</span><b>' + U.money(mc.total) + '</b></div>' +
       '<div class="line"><span>Geld aller Spieler</span><b>' + U.money(mc.players) + '</b></div>' +
+      (mc.companies ? '<div class="line"><span>Geld der Unternehmen</span><b>' + U.money(mc.companies) + '</b></div>' : '') +
       '<div class="line"><span>Reserve der Weltbank</span><b>' + U.money(mc.bank) + '</b></div></div>' +
       '<p class="small ' + (mc.ok ? 'pos' : 'neg') + '" style="margin-bottom:0" data-check>' + (mc.ok ? '✓ Kreislauf stimmt: kein Geld verschwunden, kein Geld unbemerkt entstanden.' : '⚠️ Abweichung ' + U.money(Math.abs(mc.total - mc.supply)) + ' zur erzeugten Geldmenge (' + U.money(mc.supply) + ').') + '</p></div>' +
+      (() => { const act = s.loans.filter((l) => l.status === 'active'), req = s.loans.filter((l) => l.status === 'requested'); return '<div class="sec"><h2>Kredite</h2><button class="btn sm ghost" data-act="bizGo" data-k="loan">Öffnen</button></div><div class="card"><div class="summary"><div class="line"><span>Laufende Kredite</span><b>' + act.length + '</b></div><div class="line"><span>Ausstehende Rückzahlungen</span><b>' + U.money(act.reduce((a, l) => a + C.loanRest(l), 0)) + '</b></div>' + (req.length ? '<div class="line"><span>Offene Anträge</span><b class="neg">' + req.length + '</b></div>' : '') + '</div></div>'; })() +
       '<div class="sec"><h2>Geld pro Spieler</h2></div><div class="list">' + ps.map((p) => '<button class="item" data-go="player-' + esc(p.id) + '">' + UI.avatar(p) + '<div class="mid"><div class="t">' + esc(p.name) + '</div><div class="s">' + (mc.total ? Math.round(p.balance / mc.total * 100) : 0) + ' % des Spielgelds</div></div><div class="r">' + U.money(p.balance) + '</div></button>').join('') + '</div>' +
       '<div class="sec"><h2>Runde ' + s.round + ': Weltbank</h2></div><div class="card"><div class="summary"><div class="line"><span>Einnahmen</span><b class="pos">+' + U.money(rd.in) + '</b></div><div class="line"><span>Ausgaben</span><b class="neg">−' + U.money(rd.out) + '</b></div>' + (rd.mint ? '<div class="line"><span>🆕 Neues Geld</span><b>' + U.money(rd.mint) + '</b></div>' : '') + '</div>' + (typeRows ? '<div class="summary" style="margin-top:8px">' + typeRows + '</div>' : '<p class="small muted" style="margin-bottom:0">In dieser Runde noch keine Bewegungen.</p>') + '</div>';
     if (tab === 'salary') body =

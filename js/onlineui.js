@@ -126,7 +126,7 @@
     const lands = C.allLandItems().filter((l) => l.ownerId === p.id);
     const txs = C.state.tx.slice(0, 6);
     const st = C.state.settings;
-    const q = [['transfer', '💸', 'Überweisen'], ['dealer', '🏪', 'Autohändler'], ['shops', '🛍️', 'Shops'], ['trade', '🤝', 'Handel'], ['auctions', '🔨', 'Auktionen'], ['work', '💼', 'Arbeit'], ['world', '🗺️', 'Weltkarte'], ['me', '👤', 'Mein Profil']];
+    const q = [['transfer', '💸', 'Überweisen'], ['dealer', '🏪', 'Autohändler'], ['shops', '🛍️', 'Shops'], ['trade', '🤝', 'Handel'], ['auctions', '🔨', 'Auktionen'], ['work', '💼', 'Arbeit'], ['business', '🏢', 'Business'], ['me', '👤', 'Mein Profil']];
     return {
       title: 'AutoVerse',
       html: '<div class="card hl dash"><div class="row">' + UI.avatar(p, 'lg') + '<div class="grow"><div class="lbl">Mein Konto</div><div class="dash-name">' + esc(p.name) + '</div></div></div>' +
@@ -159,7 +159,7 @@
   const origMore = V.more;
   V.more = (...a) => {
     if (!isC()) return origMore(...a);
-    return { title: 'Mehr', html: '<div class="list">' + [['online', '🌐', 'Online-Spiel', 'Verbindung, Spiel verlassen'], ['player-' + O.playerId, '👤', 'Mein Profil', 'Autos, Besitz, Shop, Verlauf'], ['work', '💼', 'Arbeit & Verträge', 'Jobs und Gehälter'], ['rules', '📖', 'Regelbuch', 'Spielregeln lesen']]
+    return { title: 'Mehr', html: '<div class="list">' + [['online', '🌐', 'Online-Spiel', 'Verbindung, Spiel verlassen'], ['player-' + O.playerId, '👤', 'Mein Profil', 'Autos, Besitz, Shop, Verlauf'], ['work', '💼', 'Arbeit & Verträge', 'Jobs und Gehälter'], ['business', '🏢', 'Business', 'Meine Firmen, Miete, Kredite'], ['rules', '📖', 'Regelbuch', 'Spielregeln lesen']]
       .map(([k, e, t, s]) => '<button class="item" data-go="' + k + '"><span class="avatar">' + e + '</span><div class="mid"><div class="t">' + t + '</div><div class="s">' + esc(s) + '</div></div><span class="muted">›</span></button>').join('') + '</div>' +
       '<p class="center small muted">Du spielst als ' + esc((me() || {}).name || '?') + ' im Online-Spiel ' + esc(O.code) + '.</p>' };
   };

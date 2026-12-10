@@ -9,7 +9,7 @@
     const st = C.stats(), s = C.state;
     const open = s.auctions.filter((a) => a.status === 'open');
     const q = [['scan', '📸', 'Auto scannen'], ['transfer', '💸', 'Überweisen'], ['dealer', '🏪', 'Autohändler'], ['shops', '🛍️', 'Shops'],
-      ['work', '💼', 'Arbeit'], ['trade', '🤝', 'Handel'], ['auctions', '🔨', 'Auktionen'], ['bank', '🏦', 'Weltbank'], ['world', '🗺️', 'Weltkarte']];
+      ['work', '💼', 'Arbeit'], ['trade', '🤝', 'Handel'], ['auctions', '🔨', 'Auktionen'], ['bank', '🏦', 'Weltbank'], ['business', '🏢', 'Business']];
     const pend = s.contracts.reduce((a, k) => a + k.pending.length, 0), act = s.contracts.filter((k) => k.status === 'active' && k.payType === 'round').length;
     return {
       title: 'AutoVerse',
@@ -133,9 +133,9 @@
     const from = (t && t.dataset.from) || presetFrom || null;
     const key = U.uid('k');
     const s = UI.sheet('<h2>Überweisen</h2>' +
-      (from ? '' : '<label class="f"><span>Von</span></label>' + UI.playerChips('from', null, { balance: true }) + '<div style="height:12px"></div>') +
+      (from ? '' : '<label class="f"><span>Von</span></label>' + UI.playerChips('from', null, { balance: true, companies: 'act' }) + '<div style="height:12px"></div>') +
       UI.amountField('amount', null, 'Betrag') +
-      '<label class="f"><span>An</span></label>' + UI.playerChips('to', null, { exclude: from ? [from] : [] }) +
+      '<label class="f"><span>An</span></label>' + UI.playerChips('to', null, { exclude: from ? [from] : [], companies: true }) +
       '<label class="f" style="margin-top:12px"><span>Verwendungszweck (optional)</span><input class="in" name="note" maxlength="80" autocomplete="off"></label>' +
       '<div class="summary small" data-sum></div><div class="err"></div>' +
       '<button class="btn pri block" data-act="ok" style="margin-top:10px">Überweisung bestätigen</button>', {
@@ -502,7 +502,7 @@
   /* =================== Inseln & Grundstücke =================== */
   V.lands = () => {
     const tab = UI.landTab || 'islands', m = C.state.map;
-    const row = (l, k) => { const o = l.ownerId ? C.player(l.ownerId) : null; return '<button class="item" data-act="land" data-kind="' + k + '" data-id="' + esc(l.id) + '"><span class="avatar" style="--pc:' + (o ? o.color : 'transparent') + '">' + (k === 'island' ? '🏝️' : '📐') + '</span><div class="mid"><div class="t">' + esc(l.name) + (l.lost ? ' <span class="tag">nicht auf Karte</span>' : '') + (C.landOnSale(k, l.id) ? ' <span class="tag">im Shop</span>' : '') + '</div><div class="s">' + C.landSize(l) + ' Felder · ' + esc(o ? o.name : 'Bank') + '</div></div><div class="r">' + U.money(C.landValue(l)) + '</div></button>'; };
+    const row = (l, k) => { const o = l.ownerId ? C.player(l.ownerId) : null; return '<button class="item" data-act="land" data-kind="' + k + '" data-id="' + esc(l.id) + '"><span class="avatar" style="--pc:' + (o ? o.color : 'transparent') + '">' + (k === 'island' ? '🏝️' : '📐') + '</span><div class="mid"><div class="t">' + esc(l.name) + (l.lost ? ' <span class="tag">nicht auf Karte</span>' : '') + (C.landOnSale(k, l.id) ? ' <span class="tag">im Shop</span>' : '') + '</div><div class="s">' + C.landSize(l) + ' Felder · ' + esc(o ? o.name : 'Bank') + (k === 'plot' && C.rentOf && C.rentOf(l.id) ? ' · 🔑 vermietet an ' + esc(C.playerName(C.rentOf(l.id).tenantId)) : '') + '</div></div><div class="r">' + U.money(C.landValue(l)) + '</div></button>'; };
     let body = '';
     if (tab === 'islands') body = m.islands.length ? '<div class="list">' + m.islands.map((l) => row(l, 'island')).join('') + '</div>' : UI.empty('🏝️', 'Noch keine Inseln. Fotografiere die Spielfläche oder zeichne Land im Editor.', '<button class="btn pri" data-go="world">Zur Weltkarte</button>');
     if (tab === 'plots') body = m.plots.length ? '<div class="list">' + m.plots.map((l) => row(l, 'plot')).join('') + '</div>' : UI.empty('📐', 'Noch keine Grundstücke. Zeichne sie im Editor mit dem Werkzeug „Grundstück“ ein.', '<button class="btn pri" data-go="world">Zur Weltkarte</button>');
@@ -525,6 +525,8 @@
         shopBuy: () => { const pr = C.landOnSale(kind, id); s.close(); if (pr) UI.buySheet(pr); },
         buy: (b) => UI.once(b, () => UI.tryForm(s.el, () => { const buyer = UI.pickVal(s.el, 'buyer'); const tx = C.buyLand(kind, id, buyer, U.uid('k')); UI.toast(it.name + ' gekauft', { action: 'Rückgängig', onAction: () => UI.run(() => C.reverse(tx.id), 'Kauf storniert') }); draw(); return false; })),
         owner: (b) => UI.once(b, () => UI.tryForm(s.el, () => { C.setLandOwner(kind, id, UI.pickVal(s.el, 'owner'), U.uid('k')); UI.toast('Besitzer geändert'); draw(); return false; })),
+        rentNew: () => { s.close(); UI.rentForm(id); },
+        rentOpen: (b) => { s.close(); UI.rentSheet(b.dataset.id); },
         show: () => { s.close(); const c = C.landCenter(C.landItem(kind, id)); UI.mapFocus = { x: c[0], y: c[1] }; UI.go('world'); },
         shapeEdit: (b) => { s.close(); UI.mapEdit = { mode: b.dataset.mode, id }; UI.mapFocus = null; if (location.hash === '#world') UI.render(); else UI.go('world'); },
         del: async () => { s.close(); if (await UI.confirm({ title: it.name + ' löschen?', text: kind === 'plot' ? 'Das Grundstück wird von der Karte entfernt.' : 'Der Inseleintrag wird entfernt.', ok: 'Löschen', danger: true })) UI.run(() => C.deleteLand(kind, id), 'Gelöscht'); }
@@ -538,6 +540,7 @@
         '<div class="summary"><div class="line"><span>Besitzer</span><b>' + esc(owner ? owner.name : 'Bank (frei)') + '</b></div><div class="line"><span>Fläche</span><b>' + esc(C.areaText(cur)) + '</b></div><div class="line"><span>Wert / Preis</span><b>' + U.money(C.landValue(cur)) + '</b></div>' +
         (kind === 'plot' ? '<div class="line"><span>Liegt auf</span><b>' + esc((C.islandAt.apply(null, C.landCenter(cur)) || { name: 'Wasser' }).name) + '</b></div>' : '') + '</div>' +
         (kind === 'plot' ? '<div class="grid3" style="margin-top:10px"><button class="btn sm" data-act="shapeEdit" data-mode="edit">✏️ Grenzen</button><button class="btn sm" data-act="shapeEdit" data-mode="split">✂️ Teilen</button><button class="btn sm" data-act="shapeEdit" data-mode="merge">🔗 Verbinden</button></div>' : '') +
+        (kind === 'plot' && UI.rentBlock ? UI.rentBlock(cur) : '') +
         (cur.lost ? '<p class="small" style="color:var(--warn)">Diese Insel ist auf der Karte nicht mehr vorhanden (Land entfernt). Besitz und Name bleiben gespeichert.</p>' : '') +
         '<div class="err"></div>' +
         (canBuy && C.players().length ? '<div class="card" style="margin-top:12px"><b>' + (owner ? 'Von ' + esc(owner.name) + ' kaufen' : 'Von der Bank kaufen') + '</b><label class="f" style="margin-top:8px"><span>Käufer</span></label>' + UI.playerChips('buyer', ap && (!owner || ap.id !== owner.id) ? ap.id : null, { exclude: owner ? [owner.id] : [], balance: true }) + '<button class="btn pri block" style="margin-top:12px" data-act="buy">Für ' + U.money(C.landValue(cur)) + ' kaufen</button></div>' : '') +
@@ -759,10 +762,10 @@
   /* =================== Mehr =================== */
   V.more = () => ({
     title: 'Mehr',
-    html: '<div class="list">' + [['online', '🌐', 'Online-Spiel', 'Mit mehreren Handys spielen (Spielcode)'], ['bank', '🏦', 'Weltbank', 'Reserve, Grundgehalt, Geldkreislauf'], ['work', '💼', 'Arbeit & Verträge', 'Jobs, Gehälter, Spielrunden'], ['setup', '🎲', 'Einrichtungsassistent', 'Spieler, Startgeld und Startautos fair verteilen'], ['events', '🌋', 'Naturkatastrophen', 'Zufällige Weltereignisse'], ['rules', '📖', 'Regelbuch', C.state.rules.length + ' Regeln'], ['powers', '⚡', 'Superkräfte', C.state.powers.length + ' Kräfte'], ['lands', '🏝️', 'Inseln & Grundstücke', 'Besitz und Preise'], ['saves', '💾', 'Spielstände & Backup', 'Export, Import, Wiederherstellung'], ['settings', '⚙️', 'Einstellungen', 'Preise, Wahrscheinlichkeiten, Kosten']]
+    html: '<div class="list">' + [['online', '🌐', 'Online-Spiel', 'Mit mehreren Handys spielen (Spielcode)'], ['bank', '🏦', 'Weltbank', 'Reserve, Grundgehalt, Geldkreislauf'], ['business', '🏢', 'Business', 'Unternehmen, Grundstücke vermieten, Kredite'], ['work', '💼', 'Arbeit & Verträge', 'Jobs, Gehälter, Spielrunden'], ['setup', '🎲', 'Einrichtungsassistent', 'Spieler, Startgeld und Startautos fair verteilen'], ['events', '🌋', 'Naturkatastrophen', 'Zufällige Weltereignisse'], ['rules', '📖', 'Regelbuch', C.state.rules.length + ' Regeln'], ['powers', '⚡', 'Superkräfte', C.state.powers.length + ' Kräfte'], ['lands', '🏝️', 'Inseln & Grundstücke', 'Besitz und Preise'], ['saves', '💾', 'Spielstände & Backup', 'Export, Import, Wiederherstellung'], ['settings', '⚙️', 'Einstellungen', 'Preise, Wahrscheinlichkeiten, Kosten']]
       .map(([k, e, t, s]) => '<button class="item" data-go="' + k + '"><span class="avatar">' + e + '</span><div class="mid"><div class="t">' + t + '</div><div class="s">' + esc(s) + '</div></div><span class="muted">›</span></button>').join('') + '</div>' +
       (UI.canFullscreen() ? '<button class="btn block" style="margin-top:12px" data-act="fullscreen">⛶ Vollbild umschalten</button>' : '') +
       '<div class="card small muted" style="margin-top:16px"><b>Zum Home-Bildschirm hinzufügen</b><br>iPhone (Safari): Teilen-Symbol → „Zum Home-Bildschirm“.<br>Android (Chrome): Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.<br></div>' +
-      '<p class="center small muted">AutoVerse V2.1 · Online & Banking Update · alle Daten bleiben auf diesem Gerät</p>'
+      '<p class="center small muted">AutoVerse V3 · Phase 1: Business &amp; Banking · alle Daten bleiben auf diesem Gerät</p>'
   });
 })(window.AV);
