@@ -47,7 +47,7 @@
     const s = C.state; const offer = C.dealerOffer(); const stock = C.dealerStock();
     const slots = s.settings.dealerSlots;
     if (offer.length < Math.min(slots, stock.length)) setTimeout(() => C.dealerFill(), 0);
-    return '<div class="card hl"><div class="row"><div class="grow"><b>Neutraler Autohändler</b><div class="small muted">Gehört keinem Spieler · Einnahmen gehen an die Bank<br>Bestand: ' + stock.length + ' Autos · im Angebot: ' + offer.length + ' / ' + slots + '</div></div>' +
+    return '<div class="card hl"><div class="row"><div class="grow"><b>Neutraler Autohändler</b><div class="small muted">Gehört keinem Spieler · Einnahmen gehen an die Weltbank<br>Bestand: ' + stock.length + ' Autos · im Angebot: ' + offer.length + ' / ' + slots + '</div></div>' +
       '<button class="btn sm" data-act="dRefresh"' + (stock.length > offer.length || offer.length ? '' : ' disabled') + '>🔄 Neu</button></div></div>' +
       (offer.length ? '<div class="cars">' + offer.map((c) => UI.carCard(c).replace('data-go="car-' + esc(c.id) + '"', 'data-act="dBuy" data-id="' + esc(c.id) + '"')).join('') + '</div>'
         : UI.empty('🏪', stock.length ? 'Angebot wird aufgefüllt …' : 'Der Händler hat keine Autos. Neu gescannte Autos kannst du direkt dem Händler geben.', '<button class="btn pri" data-go="scan">📸 Auto scannen</button>')) +

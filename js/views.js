@@ -14,16 +14,14 @@
     return {
       title: 'AutoVerse',
       html:
-        '<div class="card hl"><div class="row"><div class="grow"><div class="small muted">Spielstand</div><h2>' + esc(s.name) + '</h2></div><button class="btn sm ghost" data-go="saves">Wechseln</button></div></div>' +
-        '<div class="grid3">' +
-        '<div class="stat"><div class="v">' + st.players + '</div><div class="l">Spieler</div></div>' +
-        '<div class="stat"><div class="v">' + st.cars + '</div><div class="l">Autos</div></div>' +
-        '<div class="stat"><div class="v">' + st.auctions + '</div><div class="l">Auktionen</div></div></div>' +
-        '<div class="grid2" style="margin-top:10px">' +
-        '<button class="stat" data-go="bank" style="text-align:left"><div class="v">' + U.money(st.money) + '</div><div class="l">Geld aller Spieler</div></button>' +
-        '<button class="stat" data-go="bank" style="text-align:left"><div class="v">' + U.money(st.bank) + '</div><div class="l">🏦 Weltbank</div></button></div>' +
+        '<div class="card hl dash"><div class="row"><div class="grow"><div class="lbl">Spielstand</div><div class="dash-name">' + esc(s.name) + '</div></div><button class="btn sm ghost" data-go="saves">Wechseln</button></div>' +
+        '<button class="dash-money" data-go="bank"><div class="lbl">Geld aller Spieler</div><div class="big-money">' + U.money(st.money) + '</div></button>' +
+        '<div class="dash-chips"><button class="dchip gold" data-go="bank">🏦 <b>' + U.money(st.bank) + '</b><span>Weltbank</span></button>' +
+        '<button class="dchip" data-go="players">👥 <b>' + st.players + '</b><span>Spieler</span></button>' +
+        '<button class="dchip" data-go="cars">🚗 <b>' + st.cars + '</b><span>Autos</span></button>' +
+        '<button class="dchip" data-act="quick" data-k="auctions">🔨 <b>' + st.auctions + '</b><span>Auktionen</span></button></div></div>' +
         (!s.setupDone && !st.players ? '<div class="card hl"><b>Neues Spiel einrichten</b><p class="muted small">Der Assistent legt Spieler an, verteilt Startgeld und Startautos fair und gibt den Rest dem Autohändler.</p><button class="btn pri block" data-go="setup">🎲 Einrichtung starten</button></div>' : '') +
-        '<div class="card" style="margin-top:10px"><div class="row"><div class="grow"><div class="small muted">Spielrunde</div><b style="font-size:20px">Runde ' + s.round + '</b><div class="small muted">' + act + ' Rundengehälter' + (pend ? ' · <span class="neg">' + pend + ' offene Zahlungen</span>' : '') + '</div></div><button class="btn pri" data-act="nextRound">▶ Nächste Runde</button></div></div>' +
+        '<div class="card round"><div class="row"><div class="grow"><div class="lbl">Spielrunde</div><b class="round-n">Runde ' + s.round + '</b><div class="small muted">' + act + ' Rundengehälter' + (pend ? ' · <span class="neg">' + pend + ' offene Zahlungen</span>' : '') + '</div></div><button class="btn pri" data-act="nextRound">▶ Nächste Runde</button></div></div>' +
         '<div class="sec"><h2>Schnellzugriff</h2></div>' +
         '<div class="quick">' + q.map(([k, e, l]) => '<button data-act="quick" data-k="' + k + '"><span class="e">' + e + '</span>' + l + '</button>').join('') + '</div>' +
         (st.players || !s.setupDone ? '' : '<div class="card" style="margin-top:14px"><b>Los geht’s!</b><p class="muted small">Lege zuerst die Spieler an. Danach kannst du Autos scannen und die Weltkarte fotografieren.</p><button class="btn pri block" data-act="addPlayer">Ersten Spieler anlegen</button></div>') +

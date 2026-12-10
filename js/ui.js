@@ -81,7 +81,7 @@
       (lock ? '<span class="lock badge">' + (lock.type === 'auction' ? '🔨 Auktion' : '🏷️ Im Shop') + '</span>' : '') +
       '<span class="raritybar" style="background:' + r.color + '"></span></div>' +
       '<div class="b"><div class="n">' + esc(c.name) + '</div>' +
-      '<div class="m"><span>' + esc(C.playerName(c.ownerId)) + '</span><b>' + U.money(c.price) + '</b></div>' +
+      '<div class="m"><span>' + esc(C.ownerName(c.ownerId)) + '</span><b>' + U.money(c.price) + '</b></div>' +
       '<div class="cond"><i style="width:' + c.condition + '%;background:' + UI.condColor(c.condition) + '"></i></div></div></button>';
   };
   UI.carRow = (c, right) => {
