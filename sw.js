@@ -1,6 +1,6 @@
 /* AutoVerse – Offline-Cache. Version erhöhen, wenn Dateien geändert werden. */
-const CACHE = 'autoverse-v3.0.0-p1';
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/util.js', 'js/data.js', 'js/db.js', 'js/grid.js', 'js/geo.js', 'js/core.js', 'js/economy.js', 'js/business.js', 'js/ui.js', 'js/views.js', 'js/views2.js', 'js/views3.js', 'js/mapui.js', 'js/world3d.js', 'js/online.js', 'js/onlineui.js', 'js/app.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
+const CACHE = 'autoverse-v3.0.0-p2';
+const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/util.js', 'js/data.js', 'js/db.js', 'js/grid.js', 'js/geo.js', 'js/core.js', 'js/economy.js', 'js/business.js', 'js/evolution.js', 'js/ui.js', 'js/views.js', 'js/views2.js', 'js/views3.js', 'js/views4.js', 'js/mapui.js', 'js/world3d.js', 'js/online.js', 'js/onlineui.js', 'js/app.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 /* Netz zuerst (damit Updates sofort ankommen), bei fehlendem Netz aus dem Cache */

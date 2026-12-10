@@ -620,7 +620,7 @@
     const n = Object.assign({ id: U.uid('pw'), custom: true }, data); s.powers.push(n); return n;
   });
   C.deletePower = (id) => C.mutate((s) => {
-    const used = s.cars.filter((c) => c.powerId === id || c.abilities.includes(id)).length;
+    const used = s.cars.filter((c) => c.powerId === id || c.abilities.includes(id) || (c.secret && c.secret.pid === id)).length;
     if (used) fail('Diese Superkraft wird von ' + used + ' Fahrzeug(en) benutzt und kann nicht gelöscht werden.');
     if (s.powers.length <= 1) fail('Mindestens eine Superkraft muss bleiben.');
     s.powers = s.powers.filter((p) => p.id !== id);

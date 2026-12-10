@@ -317,3 +317,27 @@ body.client [data-act=deposit], body.client [data-act=withdraw], body.client [da
 body.client [data-act=ownerCar], body.client [data-act=delCar], body.client [data-act=editCar], body.client [data-act=photo], body.client [data-act=dRefresh], body.client [data-act=nextRound],
 body.client [data-act=addPlayer], body.client [data-act=editRule], body.client [data-go=scan], body.client [data-go=scanmap], body.client [data-go=lands], body.client .fab,
 body.client .maptools, body.client .mapopt, body.client [data-act=undo], body.client .card:has([data-act=dmg]), body.client label:has([name=free]) { display: none !important; }
+
+/* ===== V3 Phase 2: Fahrzeugentwicklung ===== */
+.badge.lvb { background: linear-gradient(135deg, #f5b942, #ff8a3d); color: #1a1206; font-weight: 800; margin-left: 4px; }
+.carcard .pwx { position: absolute; right: 8px; top: 44px; z-index: 1; padding: 2px 6px; border-radius: 9px; font-size: 12px; background: rgba(8,10,20,.6); border: 1px solid rgba(255,255,255,.12); }
+.lvcard .lvnum { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; font-size: 24px; font-weight: 900; color: #1a1206; background: linear-gradient(135deg, #f5b942, #ff8a3d); box-shadow: 0 6px 18px rgba(245,185,66,.35); }
+.xpbar { height: 8px; border-radius: 6px; background: rgba(255,255,255,.08); overflow: hidden; margin: 6px 0; }
+.xpbar i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, #f5b942, #ff8a3d); transition: width .4s; }
+.pwrow { width: 100%; background: none; border: 0; color: inherit; padding: 6px 0; margin-bottom: 4px; font: inherit; cursor: pointer; }
+.pwrow.off { opacity: .45; }
+.pwrow.secret .pi { box-shadow: 0 0 0 2px #f5b942, 0 0 16px rgba(245,185,66,.6); }
+.pwrow.locked { cursor: default; opacity: .9; }
+.pwrow.locked .pi { filter: grayscale(1); }
+.reveal { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: radial-gradient(circle at 50% 45%, rgba(40,20,80,.92), rgba(5,6,14,.96)); animation: rvIn .35s ease-out; text-align: center; overflow: hidden; }
+.reveal.out { opacity: 0; transition: opacity .4s; }
+.reveal .rv-in { position: relative; padding: 24px; max-width: 320px; }
+.reveal .rv-icon { font-size: 92px; line-height: 1.1; animation: rvPop .9s cubic-bezier(.2,1.6,.4,1) .25s both; filter: drop-shadow(0 0 24px rgba(245,185,66,.8)); }
+.reveal .rv-lock { font-size: 40px; animation: rvLock .6s ease-out both; }
+.reveal .rv-name { font-size: 28px; font-weight: 900; margin: 6px 0; background: linear-gradient(90deg, #f5b942, #ff8a3d, #c86bff); -webkit-background-clip: text; background-clip: text; color: transparent; animation: rvPop .6s ease-out .6s both; }
+.reveal .rays { position: absolute; width: 160vmax; height: 160vmax; left: 50%; top: 45%; transform: translate(-50%, -50%); background: repeating-conic-gradient(from 0deg, rgba(245,185,66,.16) 0 8deg, transparent 8deg 22deg); animation: rvSpin 8s linear infinite; }
+@keyframes rvIn { from { opacity: 0; } }
+@keyframes rvPop { from { transform: scale(.2); opacity: 0; } }
+@keyframes rvLock { 0% { transform: translateY(0) rotate(0); opacity: 1; } 100% { transform: translateY(-30px) rotate(-25deg); opacity: 0; } }
+@keyframes rvSpin { to { transform: translate(-50%, -50%) rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .reveal, .reveal * { animation: none !important; } }

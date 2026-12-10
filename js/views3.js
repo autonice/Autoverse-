@@ -281,5 +281,7 @@
     return '<div class="summary" style="margin-top:8px">' + rents.map((r) => line('🔑 Miete ' + esc(r.plotName) + '<br><span class="small muted">' + esc(C.playerName(r.tenantId)) + ' → ' + esc(C.playerName(r.landlordId)) + '</span>', U.money(r.price))).join('') +
       loans.map((l) => line('💳 Kreditrate ' + esc(C.playerName(l.borrowerId)), U.money(Math.min(C.loanRest(l), l.due + l.installment)))).join('') + '</div><p class="small muted">Fehlt Geld, bleibt die Zahlung offen.</p>';
   };
-  UI.roundExtraToast = (r) => (r.rent && (r.rent.paid || r.rent.pending) ? ' · Miete ' + r.rent.paid + (r.rent.pending ? ' (' + r.rent.pending + ' offen)' : '') : '') + (r.loans && (r.loans.paid || r.loans.late) ? ' · Kreditraten ' + r.loans.paid + (r.loans.late ? ' (' + r.loans.late + ' offen)' : '') : '');
+  UI.roundExtraToast = (r) => (r.secrets && r.secrets.length ? ' · ✨ ' + r.secrets.length + ' geheime Superkraft entdeckt!' : '') +
+    (r.rent && (r.rent.paid || r.rent.pending) ? ' · Miete ' + r.rent.paid + (r.rent.pending ? ' (' + r.rent.pending + ' offen)' : '') : '') +
+    (r.loans && (r.loans.paid || r.loans.late) ? ' · Kreditraten ' + r.loans.paid + (r.loans.late ? ' (' + r.loans.late + ' offen)' : '') : '');
 })(window.AV);

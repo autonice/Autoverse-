@@ -76,8 +76,8 @@
     const pw = C.power(c.powerId), r = C.rarity(c.rarity), lock = C.carLock(c.id);
     return '<button class="carcard" data-go="car-' + esc(c.id) + '">' +
       '<div class="ph">' + (c.photoId ? '<img data-photo="' + esc(c.photoId) + '" alt="">' : '🚗') +
-      '<span class="rb">' + UI.rarityBadge(c.rarity) + '</span>' +
-      '<span class="pw" title="' + esc(pw ? pw.name : '') + '">' + esc(pw ? pw.icon : '❔') + '</span>' +
+      '<span class="rb">' + UI.rarityBadge(c.rarity) + (UI.levelBadge ? UI.levelBadge(c) : '') + '</span>' +
+      '<span class="pw" title="' + esc(pw ? pw.name : '') + '">' + esc(pw ? pw.icon : '❔') + '</span>' + ((c.abilities || []).length || c.secret ? '<span class="pwx">' + (c.abilities || []).slice(0, 3).map((a) => { const x = C.power(a); return x ? esc(x.icon) : ''; }).join('') + (c.secret ? '✨' : '') + '</span>' : '') +
       (lock ? '<span class="lock badge">' + (lock.type === 'auction' ? '🔨 Auktion' : '🏷️ Im Shop') + '</span>' : '') +
       '<span class="raritybar" style="background:' + r.color + '"></span></div>' +
       '<div class="b"><div class="n">' + esc(c.name) + '</div>' +

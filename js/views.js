@@ -301,7 +301,8 @@
         '<div class="kv"><div><b style="color:' + UI.condColor(c.condition) + '">' + c.condition + ' %</b><span>Zustand</span></div><div><b>' + c.strength + '</b><span>Stärke</span></div><div><b>' + c.armor + '</b><span>Panzerung</span></div><div><b>' + c.speed + '</b><span>Tempo</span></div></div>' +
         '<div class="card" style="margin-top:12px"><div class="row"><span class="grow muted">Besitzer</span>' + (owner ? '<button class="btn sm ghost" data-go="player-' + esc(owner.id) + '">' + UI.avatar(owner, 'sm') + ' ' + esc(owner.name) + '</button>' : '<b>🏪 Autohändler</b>') + '</div><div class="divider"></div><div class="row"><span class="grow muted">Fahrzeugwert</span><b style="font-size:20px">' + U.money(c.price) + '</b></div></div>' +
         '<div class="card"><div class="power"><div class="pi">' + esc(pw ? pw.icon : '❔') + '</div><div class="grow"><b>' + esc(pw ? pw.name : 'Unbekannt') + '</b><div class="stars">' + UI.stars(c.strength) + '</div><div class="small muted">' + esc(pw ? pw.desc : '') + '</div><div class="small" style="margin-top:6px">📜 ' + esc(pw ? pw.rules.replace(/\bS\b/g, String(c.strength)) : '') + '</div></div></div>' +
-        (c.abilities.length ? '<div class="divider"></div><div class="small muted" style="margin-bottom:6px">Zusatzfähigkeiten</div>' + c.abilities.map((a) => { const x = C.power(a); return x ? '<div class="power" style="margin-bottom:8px"><div class="pi" style="width:36px;height:36px;font-size:19px">' + esc(x.icon) + '</div><div><b>' + esc(x.name) + '</b><div class="small muted">' + esc(x.rules.replace(/\bS\b/g, String(c.strength))) + '</div></div></div>' : ''; }).join('') : '') + '</div>' +
+        (UI.powersBlock ? UI.powersBlock(c) : '') + '</div>' +
+        (UI.levelCard ? UI.levelCard(c) : '') +
         (c.notes ? '<div class="card small"><b>Notizen</b><p style="margin:4px 0 0;white-space:pre-wrap">' + esc(c.notes) + '</p></div>' : '') +
         '<div class="grid2"><button class="btn" data-act="workshop">🔧 Werkstatt</button><button class="btn" data-act="editCar">✏️ Bearbeiten</button>' +
         (lock ? (lock.type === 'auction' ? '<button class="btn" data-go="auction-' + esc(lock.id) + '">🔨 Zur Auktion</button>' : '<button class="btn" data-act="editListing" data-id="' + esc(lock.id) + '">🏷️ Angebot</button>')
@@ -766,6 +767,6 @@
       .map(([k, e, t, s]) => '<button class="item" data-go="' + k + '"><span class="avatar">' + e + '</span><div class="mid"><div class="t">' + t + '</div><div class="s">' + esc(s) + '</div></div><span class="muted">›</span></button>').join('') + '</div>' +
       (UI.canFullscreen() ? '<button class="btn block" style="margin-top:12px" data-act="fullscreen">⛶ Vollbild umschalten</button>' : '') +
       '<div class="card small muted" style="margin-top:16px"><b>Zum Home-Bildschirm hinzufügen</b><br>iPhone (Safari): Teilen-Symbol → „Zum Home-Bildschirm“.<br>Android (Chrome): Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.<br></div>' +
-      '<p class="center small muted">AutoVerse V3 · Phase 1: Business &amp; Banking · alle Daten bleiben auf diesem Gerät</p>'
+      '<p class="center small muted">AutoVerse V3 · Phase 2: Vehicle Evolution · alle Daten bleiben auf diesem Gerät</p>'
   });
 })(window.AV);
