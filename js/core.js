@@ -46,7 +46,7 @@
     players: [], cars: [], powers: U.clone(D.POWERS),
     listings: [], auctions: [], tx: [], events: [], usedKeys: [],
     products: [], sales: [], contracts: [], dealer: { offer: [] }, round: 1, setupDone: false,
-    bank: { balance: 0, supply: 0, salaryRound: 0 },
+    bank: { balance: 0, supply: 0, salaryRound: 0 }, offers: [],
     rules: D.DEFAULT_RULES.map(([cat, title, text]) => ({ id: U.uid('r'), cat, title, text })),
     map: C.emptyMap()
   });
@@ -56,7 +56,7 @@
     if (!d || typeof d !== 'object') fail('Ungültiger Spielstand.');
     const def = C.newGameData(d.name);
     const oldSchema = d.schema || 1;
-    for (const k of ['players', 'cars', 'powers', 'listings', 'auctions', 'tx', 'events', 'rules', 'usedKeys', 'products', 'sales', 'contracts']) if (!Array.isArray(d[k])) d[k] = def[k];
+    for (const k of ['players', 'cars', 'powers', 'listings', 'auctions', 'tx', 'events', 'rules', 'usedKeys', 'products', 'sales', 'contracts', 'offers']) if (!Array.isArray(d[k])) d[k] = def[k];
     if (!d.dealer || !Array.isArray(d.dealer.offer)) d.dealer = { offer: [] };
     if (!(d.round >= 1)) d.round = 1;
     d.settings = Object.assign(C.defaultSettings(), d.settings || {});
@@ -626,6 +626,29 @@
       money: [{ from: a, to: b, amount: am }, { from: b, to: a, amount: bm }],
       cars: aCars.map((id) => ({ carId: id, from: a, to: b })).concat(bCars.map((id) => ({ carId: id, from: b, to: a }))) });
   };
+
+  /* Handelsangebot (Online-Spiel): Spieler A schlägt vor, Spieler B muss zustimmen. Gebucht wird erst beim Annehmen. */
+  C.offer = (id) => C.state.offers.find((o) => o.id === id);
+  C.proposeTrade = ({ a, b, aCars, bCars, aMoney, bMoney, note }) => C.mutate((s) => {
+    if (!a || !b) fail('Bitte beide Handelspartner wählen.');
+    if (a === b) fail('Ein Spieler kann nicht mit sich selbst handeln.');
+    aCars = aCars || []; bCars = bCars || [];
+    const am = aMoney ? intAmount(aMoney, 'Geldbetrag', true) : 0, bm = bMoney ? intAmount(bMoney, 'Geldbetrag', true) : 0;
+    if (!aCars.length && !bCars.length) fail('Für reine Geldgeschäfte bitte „Überweisen“ verwenden.');
+    aCars.forEach((id) => { const c = C.car(id); if (!c || c.ownerId !== a) fail('Ein Auto gehört nicht (mehr) ' + C.playerName(a) + '.'); });
+    bCars.forEach((id) => { const c = C.car(id); if (!c || c.ownerId !== b) fail('Ein Auto gehört nicht (mehr) ' + C.playerName(b) + '.'); });
+    if (am && C.player(a).balance < am) fail(C.playerName(a) + ' hat nicht genug Guthaben.');
+    const o = { id: U.uid('o'), a, b, aCars, bCars, aMoney: am, bMoney: bm, note: note || '', ts: Date.now(), status: 'open' };
+    s.offers.unshift(o); if (s.offers.length > 100) s.offers.length = 100;
+    return Object.assign({ isOffer: true }, o);
+  });
+  C.acceptTrade = (id, key) => C.mutate(() => {
+    const o = C.offer(id); if (!o || o.status !== 'open') fail('Dieses Angebot ist nicht mehr offen.');
+    const tx = C.trade({ a: o.a, b: o.b, aCars: o.aCars, bCars: o.bCars, aMoney: o.aMoney, bMoney: o.bMoney, note: o.note, key: key || 'offer-' + o.id });
+    o.status = 'done'; o.txId = tx.id;
+    return tx;
+  });
+  C.declineTrade = (id) => C.mutate(() => { const o = C.offer(id); if (!o || o.status !== 'open') fail('Dieses Angebot ist nicht mehr offen.'); o.status = 'declined'; });
 
   /* ---------- Auktionen ---------- */
   C.auction = (id) => C.state.auctions.find((a) => a.id === id);

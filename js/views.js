@@ -399,16 +399,18 @@
     const ps = C.players();
     if (ps.length < 2) return UI.empty('🤝', 'Für einen Handel braucht es mindestens 2 Spieler.');
     const d = UI.tradeDraft = UI.tradeDraft || { a: (UI.activePlayer() || {}).id || null, b: null, aCars: [], bCars: [], aMoney: '', bMoney: '', note: '' };
+    const isClient = AV.Online && AV.Online.mode === 'client';
+    if (isClient && UI.activePlayer() && d.a !== UI.activePlayer().id) { d.a = UI.activePlayer().id; d.aCars = []; if (d.b === d.a) d.b = null; }
     const side = (who) => {
       const pid = d[who], other = d[who === 'a' ? 'b' : 'a'];
       const cars = pid ? C.state.cars.filter((c) => c.ownerId === pid) : [];
       const sel = d[who + 'Cars'];
       return '<div class="card"><div class="small muted" style="margin-bottom:8px">' + (who === 'a' ? 'Spieler 1 gibt' : 'Spieler 2 gibt') + '</div>' +
-        '<div class="chips" style="margin-bottom:12px">' + ps.map((p) => '<button data-act="tpick" data-w="' + who + '" data-id="' + esc(p.id) + '" class="' + (pid === p.id ? 'on' : '') + '"' + (other === p.id ? ' disabled' : '') + '>' + esc(p.avatar + ' ' + p.name) + '</button>').join('') + '</div>' +
+        '<div class="chips" style="margin-bottom:12px">' + ps.map((p) => '<button data-act="tpick" data-w="' + who + '" data-id="' + esc(p.id) + '" class="' + (pid === p.id ? 'on' : '') + '"' + (other === p.id || (isClient && who === 'a' && p.id !== d.a) ? ' disabled' : '') + '>' + esc(p.avatar + ' ' + p.name) + '</button>').join('') + '</div>' +
         (pid ? (cars.length ? '<div class="small muted" style="margin-bottom:6px">Autos antippen zum Auswählen</div><div class="chips" style="margin-bottom:12px">' + cars.map((c) => { const lock = C.carLock(c.id); return '<button data-act="tcar" data-w="' + who + '" data-id="' + esc(c.id) + '" class="' + (sel.includes(c.id) ? 'on' : '') + '"' + (lock ? ' disabled title="gesperrt"' : '') + '>' + esc((C.power(c.powerId) || {}).icon || '🚗') + ' ' + esc(c.name) + (lock ? ' 🔒' : '') + '</button>'; }).join('') + '</div>' : '<p class="small muted">Keine Autos.</p>') +
-          '<label class="f" style="margin:0"><span>+ Geld (optional) · Guthaben ' + U.money(C.player(pid).balance) + '</span><input class="in" data-tm="' + who + '" inputmode="numeric" placeholder="0 €" value="' + esc(d[who + 'Money']) + '"></label>' : '') + '</div>';
+          '<label class="f" style="margin:0"><span>+ Geld (optional)' + (C.player(pid).hidden ? '' : ' · Guthaben ' + U.money(C.player(pid).balance)) + '</span><input class="in" data-tm="' + who + '" inputmode="numeric" placeholder="0 €" value="' + esc(d[who + 'Money']) + '"></label>' : '') + '</div>';
     };
-    return '<p class="small muted" style="margin-top:0">Auto gegen Geld, Auto gegen Auto, mehrere Autos oder kostenlose Übergabe. Änderungen passieren erst nach Bestätigung.</p>' +
+    return UI.offersBlock() + '<p class="small muted" style="margin-top:0">' + (isClient ? 'Dein Angebot geht an den anderen Spieler. Gebucht wird erst, wenn er oder sie zustimmt. ' : '') + 'Auto gegen Geld, Auto gegen Auto, mehrere Autos oder kostenlose Übergabe. Änderungen passieren erst nach Bestätigung.</p>' +
       side('a') + '<div class="center" style="font-size:26px;margin:-4px 0 8px">⇅</div>' + side('b') +
       '<label class="f"><span>Notiz (optional)</span><input class="in" data-tnote maxlength="80" value="' + esc(d.note) + '"></label>' +
       '<div class="btnrow"><button class="btn ghost" data-act="treset">Zurücksetzen</button><button class="btn pri" data-act="tsum">Zusammenfassung</button></div>';
@@ -429,7 +431,7 @@
         '<div class="summary"><b>' + esc(C.playerName(d.b)) + ' gibt:</b>' + list(d.bCars, bm) + '</div>' +
         (!d.aCars.length && !d.bCars.length ? '' : (!am && !bm && (!d.aCars.length || !d.bCars.length) ? '<p class="small muted">Das ist eine kostenlose Übergabe.</p>' : '')) +
         '<div class="err"></div><button class="btn pri block" style="margin-top:12px" data-act="ok">Handel bestätigen</button><button class="btn ghost block" style="margin-top:8px" data-act="close">Zurück</button>', {
-        acts: { ok: (b) => UI.once(b, () => UI.tryForm(s.el, () => { const tx = C.trade({ a: d.a, b: d.b, aCars: d.aCars, bCars: d.bCars, aMoney: am, bMoney: bm, note: d.note, key }); UI.tradeDraft = null; s.close(); UI.toast('Handel abgeschlossen', { action: 'Rückgängig', onAction: () => UI.run(() => C.reverse(tx.id), 'Handel storniert') }); })) }
+        acts: { ok: (b) => UI.once(b, () => UI.tryForm(s.el, () => { const tx = C.trade({ a: d.a, b: d.b, aCars: d.aCars, bCars: d.bCars, aMoney: am, bMoney: bm, note: d.note, key }); UI.tradeDraft = null; s.close(); if (tx && tx.isOffer) { UI.toast('Angebot an ' + C.playerName(tx.b) + ' gesendet. ' + C.playerName(tx.b) + ' muss noch zustimmen.', { ms: 5000 }); return; } UI.toast('Handel abgeschlossen', { action: 'Rückgängig', onAction: () => UI.run(() => C.reverse(tx.id), 'Handel storniert') }); })) }
       });
     }
   };

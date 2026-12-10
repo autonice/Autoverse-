@@ -11,9 +11,6 @@
           ".read": "auth != null",
           ".write": "auth != null && !data.exists() && newData.child('hostUid').val() === auth.uid"
         },
-        "state": {
-          ".read": "auth != null && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/ok').val() === true"
-        },
         "photos": {
           ".read": "auth != null && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/ok').val() === true"
         },
@@ -40,6 +37,11 @@
             "$rid": {
               ".write": "auth != null && auth.uid === $uid && !newData.exists()"
             }
+          }
+        },
+        "pstate": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/ok').val() === true"
           }
         }
       }

@@ -83,6 +83,9 @@
     buyLand: (P, kind, id, buyerId) => own(buyerId, P, 'Landkauf'),
     repairCar: (P, id, pct, free) => { own(carOf(id).ownerId, P, 'Werkstatt'); if (free) fail('Kostenlos reparieren darf nur der Spielleiter.'); },
     upgradeCar: (P, id, kind, free) => { own(carOf(id).ownerId, P, 'Werkstatt'); if (free) fail('Kostenlos verbessern darf nur der Spielleiter.'); },
+    proposeTrade: (P, d) => { own(d && d.a, P, 'Handel'); },
+    acceptTrade: (P, id) => { const o = C.offer(id); own(o && o.b, P, 'Handel'); },
+    declineTrade: (P, id) => { const o = C.offer(id); if (!o || (o.a !== P && o.b !== P)) fail('Das ist nicht dein Handelsangebot.'); },
     updateCar: (P, id, patch) => { own(carOf(id).ownerId, P, 'Auto'); if (Object.keys(patch || {}).some((k) => !['name', 'notes'].includes(k))) fail('Du darfst nur Name und Notizen deines Autos ändern.'); }
   };
   O.PERMS = PERMS;
@@ -110,6 +113,26 @@
       return res;
     };
   });
+  /* Handel: Mitspieler können nicht direkt buchen, sondern schicken ein Angebot */
+  const directTrade = C.trade;
+  C.trade = (spec) => (O.mode === 'client' && depth === 0 ? C.proposeTrade(spec) : directTrade(spec));
+
+  /* Was ein Mitspieler sehen darf: eigenes Konto und eigene Buchungen; von anderen nur Name/Avatar.
+     Autos, Markt, Auktionen und Karte sind für alle sichtbar (das echte Spiel liegt ja auch offen auf dem Tisch). */
+  const filterFor = (s, P) => {
+    const d = JSON.parse(JSON.stringify(s));
+    const inv = (t) => t.money.some((m) => m.from === P || m.to === P) || t.cars.some((c) => c.from === P || c.to === P) || t.lands.some((l) => l.from === P || l.to === P);
+    d.players = d.players.map((p) => (p.id === P ? p : { id: p.id, name: p.name, avatar: p.avatar, color: p.color, photoId: p.photoId || null, deleted: p.deleted, balance: 0, startCapital: 0, hidden: true }));
+    d.tx = d.tx.filter(inv).slice(0, 300);
+    d.sales = d.sales.filter((x) => x.sellerId === P || x.buyerId === P);
+    d.contracts = d.contracts.filter((k) => k.employerId === P || k.employeeId === P || k.status === 'open');
+    d.offers = (d.offers || []).filter((o) => o.a === P || o.b === P);
+    d.bank = { balance: d.bank.balance, supply: 0, salaryRound: d.bank.salaryRound };
+    d.usedKeys = []; d.listings = []; d.activePlayerId = P;
+    return d;
+  };
+  O.filterFor = filterFor;
+
   const send = (op, args) => {
     const rid = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     O.pending = (O.pending || 0) + 1; changed();
@@ -159,12 +182,14 @@
     const m = await F.get(r('meta'));
     if (!m.exists() || m.val().hostUid !== uid) { setSess(null); O.mode = 'off'; fail('Diese Online-Sitzung gibt es nicht mehr.'); }
     uploaded = (m.val().photoIds) || {};
-    const st = await F.get(r('state')).catch(() => null); rev = st && st.exists() ? st.val().rev || 0 : 0;
+    rev = m.val().rev || 0;
     const hostFlag = F.ref(db, 'games/' + O.code + '/meta/hostOnline');
     unsubs.push(F.onValue(F.ref(db, '.info/connected'), (s) => { if (s.val()) { F.onDisconnect(hostFlag).set(false); F.set(hostFlag, true); O.hostOnline = true; changed(); } }));
     listen(r('devices'), (s) => {
       O.devices = s.val() || {};
-      Object.keys(O.devices).forEach((d) => { if (O.devices[d].grant && O.devices[d].grant.ok) watchReq(d); });
+      let fresh = false;
+      Object.keys(O.devices).forEach((d) => { if (O.devices[d].grant && O.devices[d].grant.ok) { if (!watched.has(d)) fresh = true; watchReq(d); } });
+      if (fresh) { clearTimeout(bTimer); bTimer = setTimeout(broadcast, 50); }
       changed();
     });
     unsubs.push(C.on(() => { clearTimeout(bTimer); bTimer = setTimeout(broadcast, 250); }));
@@ -198,7 +223,8 @@
   async function broadcast() {
     if (O.mode !== 'host') return;
     const s = C.state; rev++;
-    const upd = { state: { rev, json: JSON.stringify(s), ts: Date.now() }, 'meta/players': playerList(), 'meta/name': s.name };
+    const upd = { 'meta/players': playerList(), 'meta/name': s.name, 'meta/rev': rev };
+    Object.keys(O.devices || {}).forEach((d) => { const g = O.devices[d].grant; if (g && g.ok && C.player(g.playerId)) upd['pstate/' + d] = { rev, json: JSON.stringify(filterFor(s, g.playerId)), ts: Date.now() }; });
     try { await F.update(r(), upd); } catch (e) { console.warn(e); O.error = 'Senden fehlgeschlagen'; changed(); return; }
     // Fotos einmalig hochladen (komprimierte JPEGs, je ca. 30–80 KB)
     const ids = new Set(); s.cars.forEach((c) => c.photoId && ids.add(c.photoId)); s.players.forEach((p) => p.photoId && ids.add(p.photoId)); s.products.forEach((p) => p.photoId && ids.add(p.photoId));
@@ -211,7 +237,7 @@
     }
   }
   O.approve = (d, playerId) => F.set(r('devices/' + d + '/grant'), { ok: true, playerId, ts: Date.now() });
-  O.kick = (d) => F.update(r(), { ['devices/' + d]: null, ['req/' + d]: null, ['res/' + d]: null });
+  O.kick = (d) => { watched.delete(d); return F.update(r(), { ['devices/' + d]: null, ['req/' + d]: null, ['res/' + d]: null, ['pstate/' + d]: null }); };
   O.endHost = async () => { try { await F.set(r(), null); } catch (e) { console.warn(e); } setSess(null); location.reload(); };
 
   /* ---------- Mitspieler ---------- */
@@ -244,7 +270,7 @@
       const g = s.val();
       if (g && g.ok) {
         O.approved = true; O.playerId = g.playerId; setSess({ mode: 'client', code: O.code, playerId: g.playerId });
-        if (!wasApproved) { wasApproved = true; listen(r('state'), onState); listen(F.ref(db, 'games/' + O.code + '/res/' + uid), onRes, 'added'); }
+        if (!wasApproved) { wasApproved = true; listen(r('pstate/' + uid), onState); listen(F.ref(db, 'games/' + O.code + '/res/' + uid), onRes, 'added'); }
       } else if (wasApproved) { O.leave('Der Spielleiter hat dieses Gerät getrennt.'); return; }
       changed();
     });

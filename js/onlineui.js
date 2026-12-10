@@ -11,7 +11,7 @@
 
   /* Verbindungsanzeige oben */
   const origTop = UI.renderTop;
-  UI.renderTop = (out) => { origTop(out); pill(); };
+  UI.renderTop = (out) => { origTop(out); pill(); syncBody(); };
   const pill = () => {
     const h = U.$('header.top'); if (!h) return;
     let el = U.$('.netpill', h); const st = O.status();
@@ -19,7 +19,8 @@
     if (!el) { el = document.createElement('button'); el.className = 'netpill'; el.dataset.go = 'online'; h.append(el); }
     el.className = 'netpill ' + st.cls; el.textContent = (st.cls === 'ok' ? '🟢 ' : st.cls === 'warn' ? '🟡 ' : '🔴 ') + st.text + (O.pending ? ' · ⏳' : '');
   };
-  UI.onlineChanged = () => { pill(); if (UI.cur && UI.cur.name === 'online') UI.render(true); };
+  let lastC = false;
+  UI.onlineChanged = () => { pill(); syncBody(); const c = isC(); if (c !== lastC) { lastC = c; UI.render(true); return; } if (UI.cur && UI.cur.name === 'online') UI.render(true); };
 
   const devName = () => { const ua = navigator.userAgent; return /iPad/.test(ua) ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : 'Computer'; };
 
@@ -83,6 +84,86 @@
       }
     };
   };
+
+
+  /* =================== Handelsangebote (Online) =================== */
+  const offerSide = (ids, money) => (ids.map((id) => { const c = C.car(id); return '🚗 ' + esc(c ? c.name : 'Auto'); }).concat(money ? ['💶 ' + U.money(money)] : [])).join(', ') || 'nichts';
+  UI.offersBlock = () => {
+    const me = O.mode === 'client' ? O.playerId : null;
+    const open = (C.state.offers || []).filter((o) => o.status === 'open' && (!me || o.a === me || o.b === me));
+    if (!open.length) return '';
+    return '<div class="sec"><h2>Offene Handelsangebote</h2></div><div class="list" style="margin-bottom:14px">' + open.map((o) => {
+      const canAnswer = !me || o.b === me, mine = me && o.a === me;
+      return '<div class="item" style="flex-wrap:wrap"><span class="avatar">🤝</span><div class="mid"><div class="t">' + esc(C.playerName(o.a)) + ' → ' + esc(C.playerName(o.b)) + '</div>' +
+        '<div class="s" style="white-space:normal">' + esc(C.playerName(o.a)) + ' gibt: ' + offerSide(o.aCars, o.aMoney) + '<br>' + esc(C.playerName(o.b)) + ' gibt: ' + offerSide(o.bCars, o.bMoney) + (o.note ? '<br>„' + esc(o.note) + '“' : '') + '</div></div>' +
+        '<div class="btnrow" style="width:100%;margin-top:8px">' + (canAnswer ? '<button class="btn sm pri" data-act="offAcc" data-id="' + esc(o.id) + '">Annehmen</button><button class="btn sm ghost" data-act="offDec" data-id="' + esc(o.id) + '">Ablehnen</button>' : '') +
+        (mine ? '<span class="small muted grow">Wartet auf ' + esc(C.playerName(o.b)) + '</span><button class="btn sm ghost" data-act="offDec" data-id="' + esc(o.id) + '">Zurückziehen</button>' : '') + '</div></div>';
+    }).join('') + '</div>';
+  };
+  UI.acts.offAcc = async (t) => {
+    const o = C.offer(t.dataset.id); if (!o) return;
+    if (!(await UI.confirm({ title: 'Handel annehmen?', html: '<div class="summary"><b>' + esc(C.playerName(o.a)) + ' gibt:</b> ' + offerSide(o.aCars, o.aMoney) + '</div><div class="center" style="margin:6px">⇅</div><div class="summary"><b>' + esc(C.playerName(o.b)) + ' gibt:</b> ' + offerSide(o.bCars, o.bMoney) + '</div>', ok: 'Annehmen' }))) return;
+    UI.run(() => C.acceptTrade(o.id, 'offer-' + o.id), O.mode === 'client' ? 'Angenommen – wird gebucht' : 'Handel abgeschlossen');
+  };
+  UI.acts.offDec = (t) => UI.run(() => C.declineTrade(t.dataset.id), 'Angebot beendet');
+
+  /* =================== Mitspieler-Ansicht =================== */
+  const isC = () => O.mode === 'client' && O.approved;
+  const me = () => C.player(O.playerId);
+  const blocked = () => ({ title: 'Nur Spielleiter', html: UI.empty('🔒', 'Das macht der Spielleiter auf seinem Gerät.', '<button class="btn pri" data-go="home">Zu meinem Konto</button>') });
+  ['players', 'bank', 'settings', 'saves', 'setup', 'events', 'scan', 'scanmap', 'powers', 'lands'].forEach((k) => {
+    const orig = V[k]; if (!orig) return;
+    V[k] = (...a) => (isC() ? blocked() : orig(...a));
+  });
+  const origPlayer = V.player;
+  V.player = (id) => (isC() && id !== O.playerId ? blocked() : origPlayer(id));
+
+  const origHome = V.home;
+  V.home = (...a) => {
+    if (!isC()) return origHome(...a);
+    const p = me(); if (!p) return { title: 'AutoVerse', html: UI.empty('⏳', 'Lade Spielstand …') };
+    const cars = C.state.cars.filter((c) => c.ownerId === p.id);
+    const lands = C.allLandItems().filter((l) => l.ownerId === p.id);
+    const txs = C.state.tx.slice(0, 6);
+    const st = C.state.settings;
+    const q = [['transfer', '💸', 'Überweisen'], ['dealer', '🏪', 'Autohändler'], ['shops', '🛍️', 'Shops'], ['trade', '🤝', 'Handel'], ['auctions', '🔨', 'Auktionen'], ['work', '💼', 'Arbeit'], ['world', '🗺️', 'Weltkarte'], ['me', '👤', 'Mein Profil']];
+    return {
+      title: 'AutoVerse',
+      html: '<div class="card hl dash"><div class="row">' + UI.avatar(p, 'lg') + '<div class="grow"><div class="lbl">Mein Konto</div><div class="dash-name">' + esc(p.name) + '</div></div></div>' +
+        '<div class="dash-money" style="cursor:default"><div class="lbl">Kontostand</div><div class="big-money" data-mybal>' + U.money(p.balance) + '</div></div>' +
+        '<button class="btn pri block" data-act="transfer" data-from="' + esc(p.id) + '">💸 Überweisen</button>' +
+        '<div class="dash-chips" style="margin-top:10px"><button class="dchip" data-go="cars">🚗 <b>' + cars.length + '</b><span>Meine Autos</span></button><button class="dchip" data-go="player-' + esc(p.id) + '">🏝️ <b>' + lands.length + '</b><span>Mein Land</span></button><div class="dchip" style="cursor:default">⏱️ <b>' + C.state.round + '</b><span>Runde</span></div></div>' +
+        (st.baseSalaryOn ? '<p class="small muted" style="margin:10px 0 0">Grundgehalt: ' + U.money(C.salaryOf(p)) + ' pro Runde</p>' : '') + '</div>' +
+        UI.offersBlock() +
+        '<div class="sec"><h2>Schnellzugriff</h2></div><div class="quick">' + q.map(([k, e, l]) => '<button data-act="cquick" data-k="' + k + '"><span class="e">' + e + '</span>' + l + '</button>').join('') + '</div>' +
+        '<div class="sec"><h2>Meine Autos</h2>' + (cars.length > 4 ? '<button class="btn sm ghost" data-go="cars">Alle ' + cars.length + '</button>' : '') + '</div>' +
+        (cars.length ? '<div class="cars">' + cars.slice(0, 4).map(UI.carCard).join('') + '</div>' : UI.empty('🚗', 'Du hast noch kein Auto. Schau beim Autohändler vorbei!')) +
+        '<div class="sec"><h2>Meine letzten Buchungen</h2></div>' + (txs.length ? '<div class="list">' + txs.map((t) => UI.txLine(t, p.id)).join('') + '</div>' : UI.empty('💶', 'Noch keine Buchungen.')),
+      acts: {
+        cquick: (t) => {
+          const k = t.dataset.k;
+          if (k === 'transfer') return UI.acts.transfer(null, null, p.id);
+          if (k === 'me') return UI.go('player', p.id);
+          if (['dealer', 'shops', 'trade', 'auctions'].includes(k)) { UI.marketTab = k; return UI.go('market'); }
+          UI.go(k);
+        }
+      }
+    };
+  };
+  const origCars = V.cars;
+  V.cars = (...a) => {
+    if (!isC()) return origCars(...a);
+    const cars = C.state.cars.filter((c) => c.ownerId === O.playerId);
+    return { title: 'Meine Autos', html: cars.length ? '<div class="cars">' + cars.map(UI.carCard).join('') + '</div>' : UI.empty('🚗', 'Du hast noch kein Auto.', '<button class="btn pri" data-act="toDealer">🏪 Zum Autohändler</button>'), acts: { toDealer: () => { UI.marketTab = 'dealer'; UI.go('market'); } } };
+  };
+  const origMore = V.more;
+  V.more = (...a) => {
+    if (!isC()) return origMore(...a);
+    return { title: 'Mehr', html: '<div class="list">' + [['online', '🌐', 'Online-Spiel', 'Verbindung, Spiel verlassen'], ['player-' + O.playerId, '👤', 'Mein Profil', 'Autos, Besitz, Shop, Verlauf'], ['work', '💼', 'Arbeit & Verträge', 'Jobs und Gehälter'], ['rules', '📖', 'Regelbuch', 'Spielregeln lesen']]
+      .map(([k, e, t, s]) => '<button class="item" data-go="' + k + '"><span class="avatar">' + e + '</span><div class="mid"><div class="t">' + t + '</div><div class="s">' + esc(s) + '</div></div><span class="muted">›</span></button>').join('') + '</div>' +
+      '<p class="center small muted">Du spielst als ' + esc((me() || {}).name || '?') + ' im Online-Spiel ' + esc(O.code) + '.</p>' };
+  };
+  const syncBody = () => document.body.classList.toggle('client', isC());
 
   /* Start: laufende Sitzung fortsetzen, Einladungslink ?join=123456 */
   const startOnline = () => {

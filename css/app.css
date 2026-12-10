@@ -309,3 +309,11 @@ nav.bottom a.on::before { content: ''; position: absolute; top: -7px; left: 28%;
 .dchip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .grid3 .stat .v { font-size: 18px; }
 .stat .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Mitspieler-Gerät: Spielleiter-Funktionen ausblenden (gesperrt sind sie zusätzlich in der Logik) */
+body.client nav.bottom { grid-template-columns: repeat(5, 1fr); }
+body.client nav.bottom a[data-nav=players],
+body.client [data-act=deposit], body.client [data-act=withdraw], body.client [data-act=editPlayer], body.client [data-act=delPlayer], body.client [data-act=makeActive],
+body.client [data-act=ownerCar], body.client [data-act=delCar], body.client [data-act=editCar], body.client [data-act=photo], body.client [data-act=dRefresh], body.client [data-act=nextRound],
+body.client [data-act=addPlayer], body.client [data-act=editRule], body.client [data-go=scan], body.client [data-go=scanmap], body.client [data-go=lands], body.client .fab,
+body.client .maptools, body.client .mapopt, body.client [data-act=undo], body.client .card:has([data-act=dmg]), body.client label:has([name=free]) { display: none !important; }
