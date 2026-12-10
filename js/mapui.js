@@ -90,9 +90,9 @@
       title: place ? 'Neues Gebiet platzieren' : 'Weltkarte', full: true,
       html: '<div class="mapwrap"><canvas></canvas>' +
         '<div class="maptop">' + (place ? '<span class="badge" style="background:rgba(18,21,40,.9)">Mit einem Finger verschieben</span>'
-          : '<button class="btn sm" data-go="scanmap">📸 Foto</button><button class="btn sm" data-go="lands">📋 Gebiete</button><button class="btn sm" data-act="undo" ' + (undoStack.length ? '' : 'disabled') + '>↶</button><button class="btn sm' + (UI.mapContours ? ' pri' : '') + '" data-act="contours" aria-label="Höhenlinien">〰️</button><button class="btn sm" data-go="world3d">🧊 3D</button>') +
+          : '<button class="btn sm" data-go="scanmap">📸 Foto</button><button class="btn sm" data-go="lands">📋 Gebiete</button><button class="btn sm" data-act="undo" ' + (undoStack.length ? '' : 'disabled') + '>↶</button><button class="btn sm" data-act="mapLayer" aria-label="Kartenansicht">🗂️</button><button class="btn sm" data-go="world3d" aria-label="3D-Ansicht">🧊</button>') +
         '<span class="grow"></span><button class="btn sm" data-act="zin" aria-label="Hineinzoomen">＋</button><button class="btn sm" data-act="zout" aria-label="Herauszoomen">－</button><button class="btn sm" data-act="fit" aria-label="Ganze Karte">⤢</button></div>' +
-        '<div class="maptop" style="top:58px" data-legend></div>' +
+        '<div class="maptop" style="top:58px" data-legend></div>' + (UI.wxBadge && !place && !me ? UI.wxBadge() : '') +
         (me ? editBar : place ? '<div class="mapopt" style="bottom:72px;flex-wrap:wrap"><span>Größe</span><input type="range" min="0.2" max="3" step="0.05" value="' + place.scale + '" data-scale class="grow"><b data-sv>' + Math.round(place.scale * 100) + ' %</b></div>' +
           '<div class="maptools" style="justify-content:space-between"><button data-act="placeCancel" style="flex:1"><span class="e">✕</span>Abbrechen</button><button data-act="placeOk" class="on" style="flex:2"><span class="e">✓</span>Hier einfügen</button></div>'
           : '<div class="mapopt" data-shapes' + (tool === 'plot' ? '' : ' hidden') + ' style="gap:6px;padding:6px;overflow-x:auto">' + SHAPES.map(([k, l]) => '<button class="btn sm' + (shape === k ? ' pri' : '') + '" data-act="shape" data-k="' + k + '" style="flex:none">' + l + '</button>').join('') + '</div>' +
@@ -211,7 +211,8 @@
       const byLabel = new Map();
       mm.islands.forEach((i) => { if (i.lost || !i.ownerId) return; const p = C.player(i.ownerId); if (!p) return; const lab = labels[i.ay * mm.w + i.ax]; if (lab >= 0) byLabel.set(lab, hexRgb(p.color)); });
       const hs = ed.hwork || C.mapHeights();
-      return (x, y) => { const lv = G.LEVELS[hs[y * mm.w + x]], base = lv ? lv.color : COL.land; if (ed.work) return base; const t = byLabel.get(labels[y * mm.w + x]); return t ? mix(base, t, 0.45) : base; };
+      const layer = UI.mapLayer || 'map';
+      return (x, y) => { const lv = G.LEVELS[hs[y * mm.w + x]], base = layer === 'pol' ? [196, 190, 170] : lv ? lv.color : COL.land; if (ed.work || layer === 'height') return base; const t = byLabel.get(labels[y * mm.w + x]); return t ? mix(base, t, layer === 'pol' ? 0.8 : 0.45) : base; };
     };
     ed.draw = () => {
       if (ed.dead) return;
@@ -221,9 +222,9 @@
     function paint() {
       const mm = m();
       if (!mm.w || !mm.h) { if (!ed.dead) UI.render(); return; }
-      const key = ed.work || ed.hwork ? null : mm.cells + '|' + mm.heights + '|' + !!UI.mapContours + '|' + mm.w + '|' + mm.islands.map((i) => i.ownerId + i.ax + ',' + i.ay).join() + C.players().map((p) => p.color).join();
+      const key = ed.work || ed.hwork ? null : mm.cells + '|' + mm.heights + '|' + !!UI.mapContours + '|' + (UI.mapLayer || 'map') + '|' + mm.w + '|' + mm.islands.map((i) => i.ownerId + i.ax + ',' + i.ay).join() + C.players().map((p) => p.color).join();
       if (ed.work || ed.hwork || !ed.terrain || ed.terrainKey !== key) {
-        ed.terrain = buildTerrain(ed.work || C.mapCells(), mm.w, mm.h, landColorFn(), ed.hwork || C.mapHeights(), !!UI.mapContours);
+        ed.terrain = buildTerrain(ed.work || C.mapCells(), mm.w, mm.h, landColorFn(), (UI.mapLayer === 'pol' ? null : ed.hwork || C.mapHeights()), !!UI.mapContours || UI.mapLayer === 'height');
         ed.terrainKey = key;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -231,6 +232,7 @@
       const s = ed.s;
       ctx.imageSmoothingEnabled = s / ed.terrain.K < 3;
       ctx.drawImage(ed.terrain.canvas, ed.ox, ed.oy, mm.w * s, mm.h * s);
+      if (UI.mapLayer === 'photo' && UI.mapPhotoImg && UI.mapPhotoImg.id === mm.photoId && mm.photoWH === mm.w + 'x' + mm.h) ctx.drawImage(UI.mapPhotoImg.img, ed.ox, ed.oy, mm.w * s, mm.h * s);
       ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 1; ctx.strokeRect(ed.ox, ed.oy, mm.w * s, mm.h * s);
       // Grundstücke
       const poly = (pts) => { ctx.beginPath(); pts.forEach(([x, y], i) => { const sx = ed.ox + x * s, sy = ed.oy + y * s; if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); }); ctx.closePath(); };
@@ -732,11 +734,16 @@
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', () => { live = null; draw(); });
     classify();
   }
+  /* Originalfoto der Karte speichern (für die Ansicht „Originalfoto“), komprimiert */
+  async function mapPhoto() {
+    try { const c = sc.view || sc.img; if (!c || !c.toBlob) return null; const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.72)); return blob ? await C.savePhoto(blob) : null; } catch (e) { console.warn(e); return null; }
+  }
   async function accept() {
     if (!sc.cells) return;
     const cells = sc.cells.slice(), w = sc.gw, h = sc.gh, heights = sc.heights ? sc.heights.slice() : null;
     if (!C.state.map.w) {
-      if (UI.run(() => C.replaceMap(w, h, cells, heights))) { resetScan(); UI.go('world'); UI.toast('Weltkarte erstellt'); }
+      const ph = await mapPhoto();
+      if (UI.run(() => C.replaceMap(w, h, cells, heights))) { if (ph) C.mutate((st) => { st.map.photoId = ph; st.map.photoWH = w + 'x' + h; }); resetScan(); UI.go('world'); UI.toast('Weltkarte erstellt'); }
       return;
     }
     const s = UI.sheet('<h2>Karte übernehmen</h2><p class="muted small">Es gibt bereits eine Weltkarte.</p><div class="stack"><button class="btn pri block" data-act="add">➕ Als neues Gebiet hinzufügen</button><p class="small muted" style="margin:4px 2px 10px">Du verschiebst und skalierst das neue Gebiet danach auf der Karte. Vorhandenes Land bleibt erhalten.</p><button class="btn danger block" data-act="rep">Bestehende Karte ersetzen</button></div>', {
@@ -746,7 +753,8 @@
           s.close();
           if (!(await UI.confirm({ title: 'Karte ersetzen?', text: 'Inseln, Grundstücke, Straßen und Markierungen der alten Karte werden entfernt. Vorher wird ein Sicherungspunkt erstellt.', ok: 'Ersetzen', danger: true, requireText: 'ERSETZEN' }))) return;
           await C.flush(); await C.snapshot('Vor Ersetzen der Weltkarte');
-          if (UI.run(() => C.replaceMap(w, h, cells, heights))) { undoStack.length = 0; resetScan(); UI.go('world'); UI.toast('Weltkarte ersetzt'); }
+          const ph = await mapPhoto();
+          if (UI.run(() => C.replaceMap(w, h, cells, heights))) { if (ph) C.mutate((st) => { st.map.photoId = ph; st.map.photoWH = w + 'x' + h; }); undoStack.length = 0; resetScan(); UI.go('world'); UI.toast('Weltkarte ersetzt'); }
         }
       }
     });

@@ -246,7 +246,7 @@
     Object.keys(O.devices || {}).forEach((d) => { const g = O.devices[d].grant; if (g && g.ok && C.player(g.playerId)) upd['pstate/' + d] = { rev, json: JSON.stringify(filterFor(s, g.playerId)), ts: Date.now() }; });
     try { await F.update(r(), upd); } catch (e) { console.warn(e); O.error = 'Senden fehlgeschlagen'; changed(); return; }
     // Fotos einmalig hochladen (komprimierte JPEGs, je ca. 30–80 KB)
-    const ids = new Set(); s.cars.forEach((c) => c.photoId && ids.add(c.photoId)); s.players.forEach((p) => p.photoId && ids.add(p.photoId)); s.products.forEach((p) => p.photoId && ids.add(p.photoId));
+    const ids = new Set(); s.cars.forEach((c) => c.photoId && ids.add(c.photoId)); s.players.forEach((p) => p.photoId && ids.add(p.photoId)); s.products.forEach((p) => p.photoId && ids.add(p.photoId)); if (s.map && s.map.photoId) ids.add(s.map.photoId);
     for (const id of ids) {
       if (uploaded[id]) continue;
       const rec = await DB.get('photos', id); if (!rec) continue;

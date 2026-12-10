@@ -341,3 +341,25 @@ body.client .maptools, body.client .mapopt, body.client [data-act=undo], body.cl
 @keyframes rvLock { 0% { transform: translateY(0) rotate(0); opacity: 1; } 100% { transform: translateY(-30px) rotate(-25deg); opacity: 0; } }
 @keyframes rvSpin { to { transform: translate(-50%, -50%) rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .reveal, .reveal * { animation: none !important; } }
+
+/* ---------- V3 Phase 3: Wetter, Kartenansichten, 3D ---------- */
+.fx3d { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.lbl3d { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.lbl3d span { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 8px; background: rgba(12,14,28,.72); color: #fff; border-left: 3px solid var(--lc, #fff); line-height: 1.25; text-align: left; }
+.lbl3d span small { display: block; font-size: 9px; font-weight: 600; opacity: .75; }
+.lbl3d span.mk { border-left: 0; border-radius: 999px; padding: 2px 6px; font-size: 13px; }
+.wxbadge { position: absolute; right: 10px; top: 104px; z-index: 3; border: 1px solid var(--edge); background: rgba(18,21,40,.88); color: inherit; border-radius: 999px; padding: 5px 10px; font-size: 13px; font-weight: 700; cursor: pointer; }
+.wxbadge span { font-size: 11px; color: var(--muted); }
+.wxcard { display: block; width: 100%; text-align: left; color: inherit; cursor: pointer; margin-top: 14px; }
+.wxic { font-size: 34px; width: 48px; text-align: center; }
+.wxhero { display: flex; gap: 14px; align-items: center; }
+.wxbig { font-size: 54px; line-height: 1; }
+.wxfx { margin: 6px 0 10px; padding-left: 20px; } .wxfx li { margin: 4px 0; }
+.wxgrid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; }
+.wxgrid.four { grid-template-columns: repeat(4, minmax(0,1fr)); }
+.wxgrid button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 12px; border: 1px solid var(--edge); background: rgba(0,0,0,.2); color: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+.wxgrid button span { font-size: 22px; }
+.wxgrid button.on { border-color: var(--blue); background: rgba(124,156,255,.18); }
+.wxgrid button.off { opacity: .45; }
+.wxedit { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 6px; }
+.wxedit textarea { width: 100%; font-size: 13px; }
