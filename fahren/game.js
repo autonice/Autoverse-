@@ -42,10 +42,12 @@
   }
 
   /* ---------- Gebäude ---------- */
-  const BD = window.Buildings, rnd = w.rnd, solids = []; // solids: {x,z,r}
+  const BD = window.Buildings, rnd = w.rnd, solids = []; // rund {x, z, r} oder eckig {x, z, hx, hz, ry}
+  /* Schilder kippen um, wenn man sie schnell genug trifft */
+  const signs = [], standSign = (g) => { const u = g.userData, pv = new T3.Group(); pv.position.set(u.x, u.y, u.z); g.position.set(-u.x, -u.y, -u.z); pv.add(g); scene.add(pv); const o = { x: u.x, z: u.z, y: u.y, ax: u.x - Math.cos(u.ry) * u.hw, az: u.z + Math.sin(u.ry) * u.hw, bx: u.x + Math.cos(u.ry) * u.hw, bz: u.z - Math.sin(u.ry) * u.hw, pv, dir: new T3.Vector3(1, 0, 0), f: 0, t: 0, down: false, off: false }; signs.push(o); return o; };
   const M = new T3.Matrix4(), Q = new T3.Quaternion(), V = new T3.Vector3(), V2 = new T3.Vector3(), E = new T3.Euler(), ONE = new T3.Vector3(1, 1, 1), UP = new T3.Vector3(0, 1, 0);
   const add = (geo, col, x, y, z, ry) => { const m = new T3.Mesh(geo, lam(col)); m.position.set(x, y, z); if (ry) m.rotation.y = ry; m.castShadow = true; scene.add(m); return m; };
-  for (const p of w.places) { const b = BD.Builder(p.bx, w.at(p.bx, p.bz), p.bz, Math.atan2(p.x - p.bx, p.z - p.bz)); BD.PLACE[p.kind](b); scene.add(b.done()); solids.push(...b.solids); scene.add(BD.sign(p, w.at, p.name, p.menu ? '#1d5588' : '#6b4326')); }
+  for (const p of w.places) { const b = BD.Builder(p.bx, w.at(p.bx, p.bz), p.bz, Math.atan2(p.x - p.bx, p.z - p.bz)); BD.PLACE[p.kind](b); scene.add(b.done()); solids.push(...b.solids); standSign(BD.sign(p, w.at, p.name, p.menu ? '#1d5588' : '#6b4326')); }
   { const b = BD.Builder(0, 0, 0, 0); // steinerne Brückenbrüstung
     for (const rd of w.roads) rd.pts.forEach((p) => { if (!p.bridge) return; const l = Math.hypot(p.dx, p.dz), nx = p.dz / l, nz = -p.dx / l, a = Math.atan2(p.dx, p.dz); for (const s of [-1, 1]) { b.box('stone', 0xf4efe6, p.x + nx * 6.5 * s, p.y - 1.5, p.z + nz * 6.5 * s, 0.8, 2.7, 3.9, { ry: a }); b.box('stone', 0xd9d2c6, p.x + nx * 6.5 * s, p.y + 1.2, p.z + nz * 6.5 * s, 1.1, 0.25, 3.9, { ry: a }); } });
     scene.add(b.done()); }
@@ -56,9 +58,23 @@
   const shopM = [], shopAt = (i) => save.shops.find((q) => q.plot === i);
   const rival = (i) => { const o = NET.online && !shopAt(i) ? NET.plots[i] : null; return o && o.o !== NET.pid && SH.TYPES.some((t) => t.id === o.t) ? { type: o.t, name: SH.cleanName(o.n, SH.TYPES[0]), lvl: clamp(o.l | 0, 1, 3), owner: (NET.players.find((p) => p.id === o.o) || { name: 'jemand' }).name } : null; };
   const drawPlot = (i) => { const p = w.plots[i], q = shopAt(i) || rival(i); if (shopM[i]) { scene.remove(shopM[i]); shopM[i].traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.isMeshBasicMaterial && o.material.map) { o.material.map.dispose(); o.material.dispose(); } }); } shopM[i] = q ? BD.shop(p, SH.type(q), q.name, q.lvl) : BD.plot(p); scene.add(shopM[i]);
-    p.solid = p.solid || (solids.push({ x: p.bx, z: p.bz, r: 0, off: true }), solids[solids.length - 1]); p.solid.r = 5; p.solid.off = !q; p.sig = sigOf(i); };
+    p.solid = p.solid || (solids.push({ x: p.bx, z: p.bz, r: 5, hx: 4.8, hz: 3.8, ry: p.ry }), solids[solids.length - 1]); p.solid.off = !q; p.sig = sigOf(i); if (p.fence) fenceOn(p, !q); };
   const sigOf = (i) => { const q = shopAt(i) || rival(i); return q ? [q.type, q.name, q.lvl].join('|') : ''; };
   w.plots.forEach((p, i) => { p.y = w.at(p.x, p.z); drawPlot(i); });
+  /* Zäune um freie Bauplätze: Felder aus Latte und Pfosten, die bei Tempo auseinanderfliegen */
+  const bits = [], fences = [], SC = new T3.Vector3();
+  for (const p of w.plots) { const k = Math.cos(p.ry), q = Math.sin(p.ry), W = (x, z) => [p.bx + x * k + z * q, p.bz - x * q + z * k]; p.fence = [];
+    for (const [x0, z0, x1, z1, last] of [[-4.8, -4, -4.8, 0], [-4.8, 0, -4.8, 4, 1], [4.8, -4, 4.8, 0], [4.8, 0, 4.8, 4, 1], [-4.8, -4, 0, -4], [4.8, -4, 0, -4, 1]]) {
+      const [ax, az] = W(x0, z0), [bx, bz] = W(x1, z1), l = Math.hypot(bx - ax, bz - az), ry = Math.atan2(bx - ax, bz - az), f = { ax, az, bx, bz, x: (ax + bx) / 2, z: (az + bz) / 2, y: p.by, down: false, off: !!shopAt(w.plots.indexOf(p)), t: 0, bits: [] };
+      const bit = (x, y, z, sx, sy, sz, c1) => { const o = { hp: new T3.Vector3(x, y, z), hq: new T3.Quaternion().setFromAxisAngle(UP, ry), s: new T3.Vector3(sx, sy, sz), p: new T3.Vector3(), q: new T3.Quaternion(), v: new T3.Vector3(), a: new T3.Vector3(), c: c1, i: bits.length }; bits.push(o); f.bits.push(o); };
+      bit(f.x, p.by + 0.85, f.z, 0.14, 0.3, l * 0.5, 0xe3bd86); bit(ax + (bx - ax) * 0.25, p.by + 0.45, az + (bz - az) * 0.25, 0.12, 0.24, l * 0.5, 0xd9ae74); bit(ax + (bx - ax) * 0.75, p.by + 0.45, az + (bz - az) * 0.75, 0.12, 0.24, l * 0.5, 0xd9ae74); bit(ax + (bx - ax) * 0.125, p.by + 0.85, az + (bz - az) * 0.125, 0.13, 0.28, l * 0.25, 0xe3bd86); bit(ax + (bx - ax) * 0.875, p.by + 0.85, az + (bz - az) * 0.875, 0.13, 0.28, l * 0.25, 0xe3bd86); bit(ax, p.by + 0.5, az, 0.32, 1.4, 0.32, 0xc99a62); if (last) bit(bx, p.by + 0.5, bz, 0.32, 1.4, 0.32, 0xc99a62); fences.push(f); p.fence.push(f); }
+    p.board = standSign(BD.plotSign(p)); }
+  const bitM = new T3.InstancedMesh(new T3.BoxGeometry(1, 1, 1), lam(0xffffff), bits.length); bitM.castShadow = true; bitM.frustumCulled = false; scene.add(bitM); bits.forEach((o) => bitM.setColorAt(o.i, new T3.Color(o.c)));
+  const putBit = (o, hide) => { bitM.setMatrixAt(o.i, M.compose(o.p, o.q, hide ? SC.set(0, 0, 0) : o.s)); bitM.instanceMatrix.needsUpdate = true; };
+  const setFence = (f) => { f.down = false; f.t = 0; for (const o of f.bits) { o.p.copy(o.hp); o.q.copy(o.hq); o.live = false; putBit(o, f.off); } };
+  const setSign = (o) => { o.f = o.t = 0; o.down = false; o.pv.quaternion.identity(); o.pv.visible = !o.off; };
+  const fenceOn = (p, on) => { for (const f of p.fence) { f.off = !on; setFence(f); } p.board.off = !on; setSign(p.board); };
+  w.plots.forEach((p, i) => fenceOn(p, !shopAt(i) && !rival(i)));
 
   /* Umfahrbare Kistenstapel an der Straße */
   const towers = [], planks = [], PER = 9;
@@ -79,15 +95,25 @@
   trees.forEach((t, i) => { putTree(t, i); crown.setColorAt(i, col.setHex([0x3f9b4f, 0x57ad4a, 0x2f8a56][i % 3])); });
 
   /* Sprungschanzen auf der rechten Spur */
-  const ramps = [], RL = 11, RW = 2.7, RH = 2.5;
+  const ramps = [], RL = 11, RB = 8, RW = 2.7, RH = 2.5; // Anlauf, Rückseite, halbe Breite, Höhe
   for (const [r, f] of [[0, 0.12], [0, 0.52], [0, 0.86], [1, 0.3]]) { const rd = w.roads[r], s = side(rd, (rd.pts.length * f) | 0, -2.5); // in Fahrtrichtung rechts
     if (s.bridge || nearPlace(s.x, s.z, 18)) continue;
     const y = w.at(s.x, s.z); ramps.push({ x: s.x, z: s.z, s: Math.sin(s.h), c: Math.cos(s.h) });
-    const sh = new T3.Shape(); sh.moveTo(0, -1); sh.lineTo(RL, -1); sh.lineTo(RL, RH); sh.lineTo(0, 0); sh.closePath();
+    const sh = new T3.Shape(); sh.moveTo(0, -1); sh.lineTo(RL + RB, -1); sh.lineTo(RL + RB, 0); sh.lineTo(RL, RH); sh.lineTo(0, 0); sh.closePath();
     const g = new T3.ExtrudeGeometry(sh, { depth: RW * 2, bevelEnabled: false }); g.translate(0, 0, -RW); g.rotateY(-Math.PI / 2);
     const m = add(g, 0xe9b04a, s.x, y + 0.05, s.z, s.h); m.receiveShadow = true;
     for (let k = 0; k < 3; k++) { const st = new T3.Mesh(new T3.BoxGeometry(RW * 1.6, 0.06, 0.9), lam(0xd8432f)); st.position.set(0, (2.5 + k * 3) / RL * RH + 0.05, 2.5 + k * 3); st.rotation.x = -Math.atan(RH / RL); m.add(st); } }
-  const ground = (x, z) => { let y = w.at(x, z); for (const r of ramps) { const dx = x - r.x, dz = z - r.z, u = dx * r.s + dz * r.c, v = dx * r.c - dz * r.s; if (u > 0 && u < RL && Math.abs(v) < RW) y = Math.max(y, w.at(r.x, r.z) + u / RL * RH); } return y; };
+  const onRamp = (r, x, z) => { const dx = x - r.x, dz = z - r.z, u = dx * r.s + dz * r.c, v = dx * r.c - dz * r.s; return u > 0 && u < RL + RB && Math.abs(v) < RW ? { v, y: w.at(r.x, r.z) + (u < RL ? u / RL : (RL + RB - u) / RB) * RH } : null; };
+  const ground = (x, z) => { let y = w.at(x, z); for (const r of ramps) { const q = onRamp(r, x, z); if (q) y = Math.max(y, q.y); } return y; };
+
+  const fling = (k, vx, vz, up) => { const r = 0.45 + Math.random() * 0.7; k.live = true; k.v.set(vx * r + (Math.random() - 0.5) * 9, up + Math.random() * 7, vz * r + (Math.random() - 0.5) * 9); k.a.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(18); };
+  const breakFence = (f, vx, vz) => { f.down = true; f.t = 0; f.bits.forEach((o) => fling(o, vx, vz, 2)); };
+  const breakTower = (t, vx, vz) => { t.down = true; t.t = 0; for (const k of planks) if (k.t === t) fling(k, vx * 1.2, vz * 1.2, 3); };
+  const fellTree = (t, vx, vz) => { const sp = Math.hypot(vx, vz) || 1; t.hit = true; t.t = 0; t.ax.set(vz / sp, 0, -vx / sp); };
+  const fellSign = (o, vx, vz) => { const sp = Math.hypot(vx, vz) || 1; o.down = true; o.t = 0; o.dir.set(vz / sp, 0, -vx / sp); };
+  const segD = (o, x, z) => { const ex = o.bx - o.ax, ez = o.bz - o.az, t = clamp(((x - o.ax) * ex + (z - o.az) * ez) / (ex * ex + ez * ez), 0, 1); segP[0] = o.ax + ex * t; segP[1] = o.az + ez * t; return Math.hypot(x - segP[0], z - segP[1]); }, segP = [0, 0];
+  /* Was ein fremdes Auto umfährt, fällt hier auch um */
+  const plough = (x, z, y, vx, vz) => { if (Math.hypot(vx, vz) < 6) return; for (const t of towers) if (!t.down && (t.x - x) ** 2 + (t.z - z) ** 2 < 9) breakTower(t, vx, vz); for (const t of trees) if (!t.hit && (t.x - x) ** 2 + (t.z - z) ** 2 < 4) fellTree(t, vx, vz); for (const f of fences) if (!f.down && !f.off && y < f.y + 1.4 && (f.x - x) ** 2 + (f.z - z) ** 2 < 25 && segD(f, x, z) < 1.6) breakFence(f, vx, vz); for (const o of signs) if (!o.down && !o.off && (o.x - x) ** 2 + (o.z - z) ** 2 < 25 && segD(o, x, z) < 1.6) fellSign(o, vx, vz); };
 
   const n3 = new T3.Vector3(), fw = new T3.Vector3(), rt = new T3.Vector3();
   /* ---------- Auto: roter Holz-Pickup ---------- */
@@ -127,7 +153,11 @@
     $('crew').textContent = NET.online ? Object.keys(others).length + 1 + ' online' : '';
   };
   // Paket: x, z, Höhe, Richtung, vx, vz, Drehrate, Merker (1 = Luft, 2 = Ladung)
-  const gotPos = (u, a) => { const o = others[u]; if (!o || a.length < 8 || !a.every(Number.isFinite)) return; [o.x, o.z, o.y, o.h, o.vx, o.vz, o.w, o.f] = a; o.t = performance.now(); if (!o.has) { o.has = true; o.px = o.x; o.pz = o.z; o.ph = o.h; o.py = o.y; } };
+  // danach optional ein Zusammenstoß: Nummer, Anfang der Kennung des Getroffenen, Stoß x/z, Drehung
+  const gotPos = (u, all) => { const o = others[u], a = all.slice(0, 8).map(Number); if (!o || a.length < 8 || !a.every(Number.isFinite)) return;
+    const h = all.length >= 13 ? all.slice(8, 13) : null, mineHit = h && NET.uid && h[1] === NET.uid.slice(0, 5), now = performance.now(); if (mineHit && h[0] !== o.seen) { o.seen = h[0]; const j = [h[2], h[3], h[4]].map(Number); if (j.every(Number.isFinite)) takeHit(o, clamp(j[0], -45, 45), clamp(j[1], -45, 45), clamp(j[2], -6, 6)); o.hold = 0; }
+    if (now < (o.hold || 0)) return; /* gerade gerammt: alte Meldungen von vor dem Stoß nicht mehr beachten */
+    [o.x, o.z, o.y, o.h, o.vx, o.vz, o.w, o.f] = a; o.t = performance.now(); if (!o.has) { o.has = true; o.px = o.x; o.pz = o.z; o.ph = o.h; o.py = o.y; } };
   function moveOthers(dt) {
     const now = performance.now();
     for (const u in others) { const o = others[u], age = (now - o.t) / 1000; o.g.visible = o.has && age < 25; if (!o.g.visible) continue;
@@ -136,7 +166,7 @@
       o.px += o.vx * dt * (age < 0.6 ? 1 : 0); o.pz += o.vz * dt * (age < 0.6 ? 1 : 0); o.px += (tx - o.px) * k; o.pz += (tz - o.pz) * k; const dh = th - o.ph; o.ph += Math.atan2(Math.sin(dh), Math.cos(dh)) * k;
       const gy = ground(o.px, o.pz), air = o.f & 1; o.py += ((air ? Math.max(gy, o.y) : o.y < -0.6 ? o.y : gy) - o.py) * Math.min(1, dt * 14);
       const e = 1.7; if (air) n3.set(0, 1, 0); else n3.set(ground(o.px - e, o.pz) - ground(o.px + e, o.pz), 2 * e, ground(o.px, o.pz - e) - ground(o.px, o.pz + e)).normalize(); o.up.lerp(n3, Math.min(1, dt * 12)).normalize();
-      fw.set(Math.sin(o.ph), 0, Math.cos(o.ph)); rt.crossVectors(o.up, fw).normalize(); fw.crossVectors(rt, o.up); M.makeBasis(rt, o.up, fw); o.g.quaternion.setFromRotationMatrix(M); o.g.position.set(o.px, o.py, o.pz); o.b.visible = !!(o.f & 2); }
+      fw.set(Math.sin(o.ph), 0, Math.cos(o.ph)); rt.crossVectors(o.up, fw).normalize(); fw.crossVectors(rt, o.up); M.makeBasis(rt, o.up, fw); o.g.quaternion.setFromRotationMatrix(M); o.g.position.set(o.px, o.py, o.pz); plough(o.px, o.pz, o.py, o.vx, o.vz); o.b.visible = !!(o.f & 2); }
   }
   /* Wegweiser: Winkel auf der Fahrbahn, dazu der Pfeil in der Auftragskarte */
   const CN = 7, chev = inst(CN, (() => { const q = new T3.Shape(); [[0, 1.5], [1.9, -0.3], [1.9, -1.5], [0, 0.3], [-1.9, -1.5], [-1.9, -0.3]].forEach((p, i) => i ? q.lineTo(...p) : q.moveTo(...p)); q.closePath(); return new T3.ShapeGeometry(q).rotateX(Math.PI / 2); })(), new T3.MeshBasicMaterial({ color: 0xffd23c, side: T3.DoubleSide, transparent: true, opacity: 0.92, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); chev.castShadow = false;
@@ -205,7 +235,7 @@
   $('pop').style.whiteSpace = 'pre-line';
 
   const show = (id) => ['start', 'paused', 'end', 'panel'].forEach((k) => { $(k).hidden = k !== id; });
-  const startRun = (isRace) => { audio(); race = isRace; time = cash = done = 0; goods = goto = null; load(false); fps = { n: 0, t: 0 }; slow = 0; towers.forEach(setTower); trees.forEach((t, i) => { if (t.f) { t.f = 0; t.hit = false; putTree(t, i); } }); placeCar(START.x, START.z, START.h); camH = c.h; snapCam(); setTarget(pick([])); if (race) time = 20 + legT; money(); $('shops').hidden = race; mode = 'run'; clearTouch(); show(null); $('hud').hidden = false; pop('Los!'); pref('av-fahren-geuebt', '1'); if (AVD) setTimeout(() => { $('how').hidden = true; }, 500); };
+  const startRun = (isRace) => { audio(); race = isRace; time = cash = done = 0; goods = goto = null; load(false); fps = { n: 0, t: 0 }; slow = 0; towers.forEach(setTower); fences.forEach(setFence); signs.forEach(setSign); trees.forEach((t, i) => { if (t.f) { t.f = 0; t.hit = false; putTree(t, i); } }); placeCar(START.x, START.z, START.h); camH = c.h; snapCam(); setTarget(pick([])); if (race) time = 20 + legT; money(); $('shops').hidden = race; mode = 'run'; clearTouch(); show(null); $('hud').hidden = false; pop('Los!'); pref('av-fahren-geuebt', '1'); if (AVD) setTimeout(() => { $('how').hidden = true; }, 500); };
   const endRun = () => { mode = 'end'; clearTouch(); if (engG) engG.gain.setTargetAtTime(0, ac.currentTime, 0.1); const rec = cash > save.best; save.runs++; if (rec) save.best = cash; earn(cash); book(null, true); $('eh').textContent = rec && save.runs > 1 ? 'Neuer Rekord' : 'Zeit abgelaufen'; $('em').textContent = euro(cash); $('en').textContent = done; $('eb').textContent = euro(save.best); $('ef').textContent = fps.t > 1 ? Math.round(fps.n / fps.t) + ' pro Sekunde' : 'nicht gemessen'; $('hud').hidden = true; show('end'); tone(392, 0, 0.3); tone(262, 0.25, 0.5); };
   const pause = () => { if (mode !== 'run') return; mode = 'pause'; clearTouch(); if (engG) engG.gain.setTargetAtTime(0, ac.currentTime, 0.05); $('bcrew').hidden = $('badmin').hidden = race || !AVD; $('hud').hidden = true; show('paused'); };
   $('bstart').onclick = $('bfree').onclick = () => begin(false); $('brace').onclick = $('bagain').onclick = () => begin(true);
@@ -411,15 +441,48 @@
      driftet, statt wie auf Schienen abzubiegen. Gewicht, Motor, Bremse und Hang wirken als Beschleunigungen in m/s². */
   let hitT = 0, slip = 0, shake = 0;
   const GRIP = { road: 25, grass: 15 }, HILL = 19;
-  const thud = (v, nx, nz) => { // Aufprall: Gewicht nickt nach vorn, Kamera wackelt, dumpfer Ton
-    const k = Math.min(1, v / 24), fx = Math.sin(c.h), fz = Math.cos(c.h); c.sus.vp += (nx * fx + nz * fz) * -3.4 * k; c.sus.vr += (nx * fz - nz * fx) * 3 * k; c.sus.vy -= 2 * k; shake = Math.max(shake, k); if (hitT > 0) return; hitT = 0.35; tone(70, 0, 0.16 + k * 0.12, 'square', 0.12 + 0.25 * k); tone(150, 0.01, 0.07, 'triangle', 0.2 * k); if (v > 9) for (let i = 0; i < 5; i++) puff(c.x - nx * 1.6, c.y + 1, c.z - nz * 1.6, 3, 0xe8dcc0, 0.6); };
-  /* Stoß gegen etwas Festes: Tempo in die Wand geht verloren, an der Wand entlang schleift es, das Heck dreht weg */
-  const bump = (nx, nz, vn, give) => { const tx = -nz, tz = nx, vt = c.vx * tx + c.vz * tz, keep = 1 - Math.min(0.45, -vn * 0.018), side = Math.sin(c.h) * tx + Math.cos(c.h) * tz; c.vx = tx * vt * keep - nx * vn * give; c.vz = tz * vt * keep - nz * vn * give; if (vn < -4) { c.w += clamp((nx * Math.cos(c.h) - nz * Math.sin(c.h)) * -vn * 0.05, -1.4, 1.4) * Math.min(1, Math.abs(side) + 0.3); thud(-vn, nx, nz); } };
+  const crunch = (k) => { if (!ac) return; const n = (ac.sampleRate * 0.35) | 0, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.6); const q = ac.createBufferSource(), g = ac.createGain(), l = ac.createBiquadFilter(); q.buffer = b; l.type = 'lowpass'; l.frequency.value = 900 + 2600 * k; g.gain.value = 0.25 + 0.65 * k; q.connect(l); l.connect(g); g.connect(master); q.start(); };
+  const thud = (v, nx, nz, metal) => { // Aufprall: Gewicht nickt nach vorn, Kamera wackelt, Krach und Staub oder Funken
+    const k = Math.min(1, v / 24), fx = Math.sin(c.h), fz = Math.cos(c.h); c.sus.vp += (nx * fx + nz * fz) * -3.4 * k; c.sus.vr += (nx * fz - nz * fx) * 3 * k; c.sus.vy -= 2 * k; shake = Math.max(shake, k); if (hitT > 0) return; hitT = 0.3; crunch(k); tone(70, 0, 0.16 + k * 0.12, 'square', 0.12 + 0.25 * k); if (v > 6) for (let i = 0; i < (metal ? 10 : 5); i++) puff(c.x - nx * 1.6, c.y + 1, c.z - nz * 1.6, metal ? 4 + Math.random() * 5 : 3, metal ? [0xffd23c, 0xff8a1f, 0xfff3c0][i % 3] : 0xe8dcc0, metal ? 0.38 : 0.6); };
+  /* Das Auto ist zum Anstoßen ein Kasten aus drei Kreisen hintereinander, damit Front, Seite und Heck stimmen */
+  const DISC = [1.4, 0, -1.4], CR = 1.24, INERT = 2.9;
+  const turn = (jx, jz, rx, rz) => (jx * rz - jz * rx) / INERT; // Drehung durch einen Stoß am Punkt r neben der Mitte
+  const daze = (J) => { if (J > 5) c.daze = Math.max(c.daze || 0, Math.min(0.9, J * 0.05)); }; // kurz schleudern, bevor die Reifen wieder greifen
+  /* Stoß gegen etwas Festes am Punkt r (von der Mitte aus), n zeigt vom Hindernis weg */
+  const wall = (nx, nz, pen, rx, rz, e) => {
+    c.x += nx * pen; c.z += nz * pen; const vx = c.vx + c.w * rz, vz = c.vz - c.w * rx, vn = vx * nx + vz * nz; if (vn >= 0) return 0;
+    const arm = nx * rz - nz * rx, J = -(1 + e) * vn / (1 + arm * arm / INERT), tx = -nz, tz = nx, vt = vx * tx + vz * tz, F = -Math.sign(vt) * Math.min(Math.abs(vt) * 0.4, J * 0.22), jx = nx * J + tx * F, jz = nz * J + tz * F;
+    c.vx += jx; c.vz += jz; c.w = clamp(c.w + turn(jx, jz, rx, rz), -5, 5); if (J > 4) { daze(J); thud(J, nx, nz); } return J; };
+  const discs = (fn) => { for (const d of DISC) fn(c.x + Math.sin(c.h) * d, c.z + Math.cos(c.h) * d); };
+  const hitSolid = (o) => {
+    if ((c.x - o.x) ** 2 + (c.z - o.z) ** 2 > (o.r * 1.45 + 4) ** 2) return;
+    discs((x, z) => { let dx = x - o.x, dz = z - o.z, nx, nz, d;
+      if (!o.hx) { d = Math.hypot(dx, dz) || 0.01; if (d > o.r + CR) return; nx = dx / d; nz = dz / d; d -= o.r; }
+      else { const k = Math.cos(o.ry), q = Math.sin(o.ry), lx = dx * k - dz * q, lz = dx * q + dz * k, px = clamp(lx, -o.hx, o.hx), pz = clamp(lz, -o.hz, o.hz); let ex = lx - px, ez = lz - pz; d = Math.hypot(ex, ez); if (d > CR) return;
+        if (d < 1e-6) { const ox = o.hx - Math.abs(lx), oz = o.hz - Math.abs(lz); if (ox < oz) { ex = Math.sign(lx) || 1; ez = 0; d = -ox; } else { ex = 0; ez = Math.sign(lz) || 1; d = -oz; } } else { ex /= d; ez /= d; } nx = ex * k + ez * q; nz = -ex * q + ez * k; }
+      wall(nx, nz, CR - d, x - nx * CR - c.x, z - nz * CR - c.z, 0.2); }); };
+  /* Zaun oder Schild: langsam bleibt man hängen, mit Tempo bricht es */
+  const hitThin = (o, need, smash, loss) => { if (o.down || o.off || c.y > o.y + 1.4 || (c.x - o.x) ** 2 + (c.z - o.z) ** 2 > 64) return;
+    discs((x, z) => { if (o.down) return; const d = segD(o, x, z); if (d > CR + 0.1) return; const nx = (x - segP[0]) / (d || 1), nz = (z - segP[1]) / (d || 1), rx = segP[0] - c.x, rz = segP[1] - c.z, vn = -((c.vx + c.w * rz) * nx + (c.vz - c.w * rx) * nz);
+      if (vn > need) { smash(o, c.vx, c.vz); const J = Math.min(vn, loss); c.vx += nx * J; c.vz += nz * J; c.w += turn(nx * J, nz * J, rx, rz) * 0.5; thud(vn * 0.6, nx, nz); clack(1.2); } else wall(nx, nz, CR + 0.1 - d, rx, rz, 0.15); }); };
+  /* Auto gegen Auto: Jeder rechnet sein eigenes Auto und schickt dem anderen den Stoß mit. Wer ihn schon selbst bemerkt hat, wertet ihn nicht doppelt. */
+  let hitNo = (Math.random() * 1e4) | 0, hitMsg = '', hitUntil = 0;
+  const takeHit = (o, jx, jz, dw) => { if (mode !== 'run' || c.wet > 0 || performance.now() - (o.hitT || -1e4) < 900) return; o.hitT = performance.now(); const J = Math.hypot(jx, jz) || 0.01; c.vx += jx; c.vz += jz; c.w = clamp(c.w + dw, -5, 5); daze(J); thud(J, jx / J, jz / J, true); crashes.push([+o.t.toFixed(0), 'gemeldet', +J.toFixed(1)]); };
+  const crashes = [];
+  const hitCar = (o, u) => {
+    if (!o.g.visible || Math.abs(c.y - o.py) > 2.2 || (c.x - o.px) ** 2 + (c.z - o.pz) ** 2 > 36) return;
+    let best = null; for (const i of DISC) for (const j of DISC) { const ax = c.x + Math.sin(c.h) * i, az = c.z + Math.cos(c.h) * i, bx = o.px + Math.sin(o.ph) * j, bz = o.pz + Math.cos(o.ph) * j, dx = ax - bx, dz = az - bz, d = Math.hypot(dx, dz); if (d < CR * 2 && (!best || d < best.d)) best = { d, nx: d > 0.01 ? dx / d : 1, nz: d > 0.01 ? dz / d : 0, x: (ax + bx) / 2, z: (az + bz) / 2 }; }
+    if (!best) return; const { nx, nz } = best, still = !!(o.f & 4), pen = Math.min(CR * 2 - best.d, 0.12); c.x += nx * pen * (still ? 1 : 0.5); c.z += nz * pen * (still ? 1 : 0.5); if (!still) { o.px -= nx * pen * 0.5; o.pz -= nz * pen * 0.5; }
+    const rx = best.x - c.x, rz = best.z - c.z, sx = best.x - o.px, sz = best.z - o.pz, vx = c.vx + c.w * rz - o.vx - o.w * sz, vz = c.vz - c.w * rx - o.vz + o.w * sx, vn = vx * nx + vz * nz; if (vn >= 0) return;
+    const a1 = nx * rz - nz * rx, a2 = nx * sz - nz * sx, J = -1.5 * vn / (1 + a1 * a1 / INERT + (still ? 0 : 1 + a2 * a2 / INERT)), tx = -nz, tz = nx, vt = vx * tx + vz * tz, F = -Math.sign(vt) * Math.min(Math.abs(vt) * 0.25, J * 0.3), jx = nx * J + tx * F, jz = nz * J + tz * F, dw = still ? 0 : turn(-jx, -jz, sx, sz), now = performance.now();
+    c.vx += jx; c.vz += jz; c.w = clamp(c.w + turn(jx, jz, rx, rz), -5, 5); if (!still) { o.vx -= jx; o.vz -= jz; o.w = clamp(o.w + dw, -5, 5); }
+    o.x = o.px; o.z = o.pz; o.h = o.ph; o.t = now;
+    if (J > 2.5) { daze(J); thud(J, nx, nz, true); if (now - (o.hitT || -1e4) > 900) { const q = (n) => Math.round(n * 10) / 10; hitNo = (hitNo + 1) % 1e4; hitMsg = [hitNo, u.slice(0, 5), q(-jx), q(-jz), q(dw)].join(); hitUntil = now + 700; o.hold = now + 380; crashes.push([+now.toFixed(0), 'gesehen', +J.toFixed(1)]); } o.hitT = now; } };
   function step(dt) {
     if (c.wet > 0) { c.wet -= dt; c.y -= dt * 2.5; if (c.wet <= 0) { let i = w.nearest(c.safe.x, c.safe.z), k = i; for (let g = 0; g < 4 && fld.next[k] >= 0; g++) k = fld.next[k]; const a = w.nodes[i], b = w.nodes[k]; placeCar(a.x, a.z, k === i ? c.safe.h : Math.atan2(b.x - a.x, b.z - a.z)); camH = c.h; snapCam(); } return; } // zurück auf die Straße, Blick Richtung Ziel
     const road = w.roadDist(c.x, c.z) < WD_ROAD, fx = Math.sin(c.h), fz = Math.cos(c.h);
     let f = c.vx * fx + c.vz * fz, s = c.vx * fz - c.vz * fx; // vorwärts / seitlich
-    const a = Math.abs(f), top = (road ? 35 : 24) + myTop, g = road ? GRIP.road : GRIP.grass, f0 = f;
+    const a = Math.abs(f), top = (road ? 35 : 24) + myTop, g = (road ? GRIP.road : GRIP.grass) * (1 - 0.86 * Math.min(1, (c.daze || 0) * 2.6)), f0 = f, dz = Math.min(1, (c.daze || 0) * 2.6); c.daze = Math.max(0, (c.daze || 0) - dt);
     c.steer += (input.steer - c.steer) * Math.min(1, dt * (Math.abs(input.steer) < Math.abs(c.steer) ? 13 : 8)); // einlenken mit etwas Gewicht, zurück geht schneller
     if (!c.air) {
       let push = 0; // Längskraft
@@ -434,7 +497,7 @@
       else { push -= up * (up > 0 && input.gas ? HILL * 0.62 : HILL); f += push * dt; if (input.brake && f0 > 0.5 && f < 0) f = 0; }
       // Drehen: langsam durch den Radeinschlag, schnell durch die Haftung begrenzt
       const lim = 1.18 * g * (input.brake ? 0.85 : 1) / Math.max(6, a), sl = s * Math.sign(c.steer), want = -c.steer * Math.min(2.5 * Math.min(1, a / 7), lim) * Math.sign(f || 1) * (sl > 0 ? 1 - Math.min(0.55, sl / (a + 6) * 1.5) : 1);
-      c.w += (want - c.w) * Math.min(1, dt * (road ? 9 : 6)); c.h += c.w * dt;
+      c.w += (want - c.w) * Math.min(1, dt * (road ? 9 : 6) * (1 - 0.8 * dz)); c.h += c.w * dt;
       const pull = clamp(s * 11, -g, g); s -= Math.abs(pull * dt) > Math.abs(s) ? s : pull * dt; // Seitenkraft der Reifen, höchstens GRIP
       if (Math.abs(s) > 3) f -= Math.sign(f) * Math.min(4, Math.abs(s) * 0.35) * dt; // quer rutschen kostet Tempo
       c.ax += ((f - f0) / dt - c.ax) * Math.min(1, dt * 14); c.ay += (c.w * f - c.ay) * Math.min(1, dt * 12);
@@ -442,15 +505,16 @@
     slip = Math.abs(s);
     if (!c.air) { c.vx = fx * f + fz * s; c.vz = fz * f - fx * s; } // in der Luft bleibt die Flugrichtung
     c.x += c.vx * dt; c.z += c.vz * dt;
-    // Gebäude
-    for (const o of solids) { if (o.off) continue; const dx = c.x - o.x, dz = c.z - o.z, R = o.r + 1.9, d = Math.hypot(dx, dz); if (d < R && d > 0) { const nx = dx / d, nz = dz / d, vn = c.vx * nx + c.vz * nz; c.x = o.x + nx * R; c.z = o.z + nz * R; if (vn < 0) bump(nx, nz, vn, 0.22); } }
-    // Brückengeländer halten das Auto auf der Brücke
-    const bi = w.nearest(c.x, c.z), bn = w.nodes[bi]; if (bn.bridge && !c.air) { const l = Math.hypot(bn.dx, bn.dz), nx = bn.dz / l, nz = -bn.dx / l, o = (c.x - bn.x) * nx + (c.z - bn.z) * nz; if (Math.abs(o) > 4.7 && Math.abs(o) < 7.5) { const sg = Math.sign(o), vn = (c.vx * nx + c.vz * nz) * sg; c.x -= nx * (o - sg * 4.7); c.z -= nz * (o - sg * 4.7); if (vn > 0) bump(-nx * sg, -nz * sg, -vn, 0.12); } }
-    // andere Autos: sanft wegschieben, jeder rechnet nur für sich
-    for (const u in others) { const o = others[u]; if (!o.g.visible) continue; const dx = c.x - o.px, dz = c.z - o.pz, d = Math.hypot(dx, dz); if (d < 3.4 && d > 0.01 && Math.abs(c.y - o.py) < 2.5) { const nx = dx / d, nz = dz / d, vn = (c.vx - o.vx) * nx + (c.vz - o.vz) * nz; const ps = Math.min((3.4 - d) * 0.5, 5 * dt); c.x += nx * ps; c.z += nz * ps; if (vn < 0) { c.vx -= nx * vn * 0.75; c.vz -= nz * vn * 0.75; if (vn < -4) thud(-vn * 0.7, nx, nz); } } }
-    // Türme
-    for (const t of towers) if (!t.down && (t.x - c.x) ** 2 + (t.z - c.z) ** 2 < 10 && c.y < w.at(t.x, t.z) + 5) { const sp = Math.hypot(c.vx, c.vz); if (sp < 4) continue; t.down = true; t.t = 0; for (const k of planks) if (k.t === t) { k.live = true; const r = 0.5 + Math.random() * 0.75; k.v.set(c.vx * r + (Math.random() - 0.5) * 12, 3 + Math.random() * 9, c.vz * r + (Math.random() - 0.5) * 12); k.a.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(16); } c.vx *= 0.86; c.vz *= 0.86; c.sus.vp -= 1.6; shake = Math.max(shake, 0.35); clack(1); }
-    trees.forEach((t) => { if (!t.hit && (t.x - c.x) ** 2 + (t.z - c.z) ** 2 < 4.4 && c.y < t.y + 4) { const sp = Math.hypot(c.vx, c.vz); if (sp < 3) return; t.hit = true; t.t = 0; t.ax.set(c.vz / sp, 0, -c.vx / sp); c.vx *= 0.7; c.vz *= 0.7; thud(sp * 0.45, -c.vx / sp, -c.vz / sp); tone(180, 0, 0.1, 'square', 0.18); } });
+    for (const r of ramps) { const q = onRamp(r, c.x, c.z); if (!q || q.y - c.y < 0.9) continue; const sg = Math.sign(q.v) || 1, nx = r.c * sg, nz = -r.s * sg; wall(nx, nz, RW - Math.abs(q.v), -nx * CR, -nz * CR, 0.2); } // Schanze von der Seite
+    for (const o of solids) if (!o.off) hitSolid(o);
+    for (const o of fences) hitThin(o, 5.5, breakFence, 3.6);
+    for (const o of signs) hitThin(o, 6, fellSign, 4);
+    // Brückengeländer
+    const bi = w.nearest(c.x, c.z), bn = w.nodes[bi]; if (bn.bridge && !c.air) { const l = Math.hypot(bn.dx, bn.dz), nx = bn.dz / l, nz = -bn.dx / l; discs((x, z) => { const o = (x - bn.x) * nx + (z - bn.z) * nz, sg = Math.sign(o), pen = Math.abs(o) + CR - 6.1; if (pen > 0 && pen < 2.2) wall(-nx * sg, -nz * sg, pen, x + nx * sg * CR - c.x, z + nz * sg * CR - c.z, 0.12); }); }
+    for (const u in others) hitCar(others[u], u);
+    // Kistenstapel
+    for (const t of towers) if (!t.down && (t.x - c.x) ** 2 + (t.z - c.z) ** 2 < 16 && c.y < w.at(t.x, t.z) + 5) { const d2 = Math.min(...DISC.map((d) => (c.x + Math.sin(c.h) * d - t.x) ** 2 + (c.z + Math.cos(c.h) * d - t.z) ** 2)); if (d2 > 7.6) continue; breakTower(t, c.vx, c.vz); c.vx *= 0.86; c.vz *= 0.86; c.sus.vp -= 1.6; shake = Math.max(shake, 0.35); clack(1); }
+    trees.forEach((t) => { if (!t.hit && (t.x - c.x) ** 2 + (t.z - c.z) ** 2 < 9 && c.y < t.y + 4 && DISC.some((d) => (c.x + Math.sin(c.h) * d - t.x) ** 2 + (c.z + Math.cos(c.h) * d - t.z) ** 2 < (CR + 0.5) ** 2)) { const sp = Math.hypot(c.vx, c.vz); if (sp < 5) { hitSolid({ x: t.x, z: t.z, r: 0.5 * t.s }); return; } fellTree(t, c.vx, c.vz); c.vx *= 0.7; c.vz *= 0.7; thud(sp * 0.45, -c.vx / sp, -c.vz / sp); tone(180, 0, 0.1, 'square', 0.18); } });
     hitT -= dt;
     // Boden, Sprung
     const gr = ground(c.x, c.z); c.vy -= 32 * dt; const ny = c.y + c.vy * dt;
@@ -498,6 +562,9 @@
     let any = false;
     planks.forEach((k, i) => { if (!k.live) return; any = true; k.v.y -= 30 * dt; k.p.addScaledVector(k.v, dt); const g = w.at(k.p.x, k.p.z) + 0.8; const al = k.a.length(); if (al > 0.01) k.q.premultiply(Q.setFromAxisAngle(V.copy(k.a).divideScalar(al), al * dt)); if (k.p.y < g) { k.p.y = g; k.v.y = Math.abs(k.v.y) * 0.35; k.v.x *= 0.6; k.v.z *= 0.6; k.a.multiplyScalar(0.5); if (k.v.lengthSq() < 1.2) { k.live = false; E.setFromQuaternion(k.q, 'YXZ'); k.q.setFromEuler(E.set(0, E.y, 0)); } } plankM.setMatrixAt(i, M.compose(k.p, k.q, ONE)); });
     if (any) plankM.instanceMatrix.needsUpdate = true;
+    const gone = (o) => { o.t += dt; return o.t > 15 && Math.hypot(o.x - c.x, o.z - c.z) > 90; };
+    for (const f of fences) { if (!f.down) continue; for (const o of f.bits) { if (!o.live) continue; o.v.y -= 30 * dt; o.p.addScaledVector(o.v, dt); const g = w.at(o.p.x, o.p.z) + 0.12, al = o.a.length(); if (al > 0.01) o.q.premultiply(Q.setFromAxisAngle(V.copy(o.a).divideScalar(al), al * dt)); if (o.p.y < g) { o.p.y = g; o.v.y = Math.abs(o.v.y) * 0.32; o.v.x *= 0.6; o.v.z *= 0.6; o.a.multiplyScalar(0.5); if (o.v.lengthSq() < 1) { o.live = false; E.setFromQuaternion(o.q, 'YXZ'); o.q.setFromEuler(E.set(0, E.y, 0)); } } putBit(o); } if (gone(f)) setFence(f); }
+    for (const o of signs) { if (!o.down) continue; if (o.f < 1) { o.f = Math.min(1, o.f + dt * (1.5 + o.f * 7)); o.pv.quaternion.setFromAxisAngle(o.dir, o.f * 1.47); } if (gone(o)) setSign(o); }
     towers.forEach((t) => { if (t.down) { t.t += dt; if (t.t > 15 && Math.hypot(t.x - c.x, t.z - c.z) > 90) setTower(t); } });
     trees.forEach((t, i) => { if (!t.hit) return; t.t += dt; if (t.f < 1) { t.f = Math.min(1, t.f + dt * (1.2 + t.f * 6)); putTree(t, i); } else if (t.t > 15 && Math.hypot(t.x - c.x, t.z - c.z) > 90) { t.f = 0; t.hit = false; putTree(t, i); } });
     puffs.forEach((p, i) => { if (p.l > 0) { p.l -= dt; p.v.y -= 9 * dt; p.p.addScaledVector(p.v, dt); } const s = p.l > 0 ? Math.sin(Math.min(1, p.l / 0.7) * Math.PI) * p.s + 0.01 : 0.0001; dust.setMatrixAt(i, M.compose(p.p, Q.identity(), V.set(s, s, s))); }); dust.instanceMatrix.needsUpdate = true;
@@ -536,7 +603,7 @@
     } else if (mode === 'menu') { pose(dt); world(dt); chev.visible = false; }
     mark.visible = mode !== 'menu' && !shot;
     if (NET.online) { moveOthers(dt); acctT += dt; if (acctT > 15) syncAcct();
-      const v = Math.hypot(c.vx, c.vz) > 0.4, q = (n) => Math.round(n * 10) / 10; NET.sendPos(performance.now(), [q(c.x), q(c.z), q(c.y), Math.round(((c.h % 6.2832) + 6.2832) % 6.2832 * 100) / 100, v ? q(c.vx) : 0, v ? q(c.vz) : 0, v && mode === 'run' ? q(c.w) : 0, (c.air ? 1 : 0) + (carrying ? 2 : 0)]); }
+      const v = Math.hypot(c.vx, c.vz) > 0.4, q = (n) => Math.round(n * 10) / 10; NET.sendPos(performance.now(), [q(c.x), q(c.z), q(c.y), Math.round(((c.h % 6.2832) + 6.2832) % 6.2832 * 100) / 100, v ? q(c.vx) : 0, v ? q(c.vz) : 0, v && mode === 'run' ? q(c.w) : 0, (c.air ? 1 : 0) + (carrying ? 2 : 0) + (mode === 'run' ? 0 : 4)], performance.now() < hitUntil ? hitMsg : '', Object.values(others).some((o) => o.g.visible && Math.hypot(o.px - c.x, o.pz - c.z) < 22)); }
     if (shot) { if (shot.t < 1) glide(dt); } else if (mode !== 'pause') camera(dt, f);
     sun.position.set(c.x + SUN.x, c.y + SUN.y, c.z + SUN.z); sun.target.position.set(c.x, c.y, c.z);
   }
@@ -550,5 +617,5 @@
   $('bstart').disabled = $('brace').disabled = false; $('bstart').textContent = 'Losfahren'; if (AVD) startUi(); if (document.fonts && document.fonts.load) document.fonts.load('600 40px Fredoka').then(() => save.shops.concat(w.plots.map((p, i) => ({ plot: i }))).forEach((q) => drawPlot(q.plot))).catch(() => {}); // Schilder mit geladener Schrift neu malen
   requestAnimationFrame(frame);
   // Nur für Tests: Uhr anhalten und Einzelbilder rechnen
-  window.__drive = { visit: (k, n) => visit(k, w.places.find((q) => q.name === n)), get shot() { return shot; }, form: (k) => { myForm = setForm(k); }, others, NET, save, shopPanel, get x() { return { race, goods, goto, near, pay, late }; }, view: (x, y, z, a, b, d) => { sun.position.set(a + SUN.x, b + SUN.y, d + SUN.z); sun.target.position.set(a, b, d); cam.fov = 55; cam.updateProjectionMatrix(); cam.position.set(x, y, z); cam.lookAt(a, b, d); rend.render(scene, cam); }, w, c, input, tick, render: () => rend.render(scene, cam), stop: () => { manual = true; }, info: () => rend.info.render, get s() { return { mode, time, cash, done, target, fld, carrying, slip, ramps, towers, trees }; }, setMode: (m) => { mode = m; } };
+  window.__drive = { crashes, fences, signs, solids, visit: (k, n) => visit(k, w.places.find((q) => q.name === n)), get shot() { return shot; }, form: (k) => { myForm = setForm(k); }, others, NET, save, shopPanel, get x() { return { race, goods, goto, near, pay, late }; }, view: (x, y, z, a, b, d) => { sun.position.set(a + SUN.x, b + SUN.y, d + SUN.z); sun.target.position.set(a, b, d); cam.fov = 55; cam.updateProjectionMatrix(); cam.position.set(x, y, z); cam.lookAt(a, b, d); rend.render(scene, cam); }, w, c, input, tick, render: () => rend.render(scene, cam), stop: () => { manual = true; }, info: () => rend.info.render, get s() { return { mode, time, cash, done, target, fld, carrying, slip, ramps, towers, trees }; }, setMode: (m) => { mode = m; } };
 })();

@@ -41,13 +41,13 @@
     on(r('drive/plots'), (v) => { N.plots = v; N.onPlots && N.onPlots(); });
     on(r('drive/cars'), (v) => { N.cars = v; N.onCars && N.onCars(); });
     // Positionen einzeln je Auto abonnieren: nur Änderungen fremder Autos werden geladen
-    const seen = {}; unsubs.push(F.onValue(r('drive/cars'), (s) => { const v = s.val() || {}; for (const u in v) if (u !== N.uid && !seen[u]) { seen[u] = F.onValue(r('drive/pos/' + u), (q) => { const t = q.val(); if (typeof t === 'string' && N.onPos) N.onPos(u, t.split(',').map(Number)); }, console.warn); } for (const u in seen) if (!v[u]) { seen[u](); delete seen[u]; } }, console.warn));
+    const seen = {}; unsubs.push(F.onValue(r('drive/cars'), (s) => { const v = s.val() || {}; for (const u in v) if (u !== N.uid && !seen[u]) { seen[u] = F.onValue(r('drive/pos/' + u), (q) => { const t = q.val(); if (typeof t === 'string' && N.onPos) N.onPos(u, t.split(',')); }, console.warn); } for (const u in seen) if (!v[u]) { seen[u](); delete seen[u]; } }, console.warn));
     unsubs.push(() => { for (const u in seen) seen[u](); });
     unsubs.push(F.onValue(r('meta/hostUid'), (s) => { if (!s.exists() && N.online && N.connected) { N.leave(); N.onEnd && N.onEnd(); } }, () => {}));
   };
   N.leave = () => { if (!N.online) return; N.online = false; unsubs.forEach((u) => u()); unsubs = []; for (const k of ['cars', 'pos']) { const q = r('drive/' + k + '/' + N.uid); F.onDisconnect(q).cancel(); F.set(q, null).catch(() => {}); } N.cars = {}; };
-  /* Position: höchstens 5-mal je Sekunde (bei vielen Autos 3-mal), im Stand nur alle 10 s ein Lebenszeichen */
-  let last = null, lastT = 0;
-  N.sendPos = (now, a) => { if (!N.online || !N.connected) return; const gap = Object.keys(N.cars).length > 4 ? 330 : 200, t = a.join(); if (now - lastT < (t === last ? 10000 : gap)) return; last = t; lastT = now; F.set(r('drive/pos/' + N.uid), t).catch(() => {}); };
+  /* Position: höchstens 5-mal je Sekunde (bei vielen Autos 3-mal, dicht beieinander 10-mal, ein Zusammenstoß sofort), im Stand nur alle 10 s ein Lebenszeichen */
+  let last = null, lastT = 0, lastX = '';
+  N.sendPos = (now, a, extra, close) => { if (!N.online || !N.connected) return; const gap = close ? 100 : Object.keys(N.cars).length > 4 ? 330 : 200, t = a.join(), x = extra || ''; if (x === lastX || !x) { if (now - lastT < (t === last && x === lastX ? 10000 : gap)) return; } last = t; lastX = x; lastT = now; F.set(r('drive/pos/' + N.uid), x ? t + ',' + x : t).catch(() => {}); };
   N.saveAcct = (o) => { if (N.online && N.connected) F.set(r('driveacct/' + N.pid), { json: JSON.stringify(o), ts: Date.now() }).catch(console.warn); };
 })();
