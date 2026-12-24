@@ -21,12 +21,12 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #clock.low{color:#ffdf4d}
 #cash{position:absolute;left:16px;top:66px;font-size:22px;font-weight:600;color:#fff;text-shadow:0 2px 0 rgba(59,36,21,.55)}
 #mini{position:absolute;right:12px;top:12px;width:104px;height:104px;border-radius:14px;border:4px solid var(--wood);background:#3aa7c9}
-#tools{position:absolute;right:12px;top:124px;display:grid;grid-template-columns:48px 48px;gap:8px}#shops{grid-column:1/3;width:104px!important;font-weight:600}
+#tools{position:absolute;right:12px;top:124px;display:grid;grid-template-columns:48px 48px;gap:8px}#shops,#menu{grid-column:1/3;width:104px!important;font-weight:600;position:relative}#menun{position:absolute;right:-7px;top:-7px;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--red);color:#fff;font-size:14px;line-height:24px}
 #tools button{width:48px;height:44px;border-radius:12px;background:var(--paper);display:grid;place-items:center}
 #tools svg{width:22px;height:22px;fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 #job{position:absolute;left:14px;top:102px;max-width:calc(100% - 146px);background:var(--paper);border-radius:14px;padding:7px 14px;font-weight:600;font-size:18px;line-height:1.2;box-shadow:0 4px 0 var(--woodd)}
 #job small{display:block;font-size:15px;font-weight:500}
-#pop{position:absolute;left:0;right:0;top:35%;text-align:center;font-size:34px;font-weight:700;line-height:1.1;color:#fff;text-shadow:0 3px 0 rgba(59,36,21,.6);opacity:0}
+#pop{position:absolute;left:0;right:0;top:42%;text-align:center;font-size:34px;font-weight:700;line-height:1.1;color:#fff;text-shadow:0 3px 0 rgba(59,36,21,.6);opacity:0}
 #pop.show{animation:pop 1.5s ease-out}
 @keyframes pop{0%{opacity:0;transform:scale(.6)}12%{opacity:1;transform:scale(1.08)}20%,70%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-24px)}}
 #stick{position:absolute;width:132px;height:132px;margin:-66px 0 0 -66px;border-radius:50%;border:3px solid rgba(255,255,255,.55)}
@@ -46,7 +46,7 @@ h2{margin:0 0 6px;font-size:32px;line-height:1.05;font-weight:700}
 input{width:100%;height:48px;margin:4px 0 12px;padding:0 14px;border:2px solid var(--woodd);border-radius:13px;background:#fff;color:var(--ink);font:inherit;font-size:17px;-webkit-user-select:text;user-select:text}input:focus{outline:3px solid var(--red);outline-offset:1px}
 #crew{position:absolute;left:16px;bottom:14px;font-size:15px;font-weight:600;color:#fff;text-shadow:0 2px 0 rgba(59,36,21,.55)}
 .go.blue{background:#2a6fb0;color:#fff;box-shadow:0 5px 0 #184a7a}#netbox small{display:block;margin:12px 0 4px;font-size:15px}#netbox a{display:inline-block;padding:10px 0;color:#1d5588;font-weight:600}
-.cars{display:grid;gap:8px;margin-bottom:12px}.pickc{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:50px;padding:6px 14px;border-radius:13px;background:#fff;border:3px solid #ecdcbc;font-weight:600;text-align:left;overflow-wrap:anywhere}.pickc i{width:26px;height:26px;border-radius:50%;border:2px solid var(--ink)}.pickc small{font-size:14px;font-weight:500}
+.cars{display:grid;gap:8px;margin-bottom:12px}.pickc{display:grid;grid-template-columns:46px minmax(0,1fr) auto;width:100%;gap:10px;align-items:center;min-height:50px;padding:6px 14px;border-radius:13px;background:#fff;border:3px solid #ecdcbc;font-weight:600;text-align:left;overflow-wrap:anywhere}.thumb{width:46px;height:46px;border-radius:10px;object-fit:cover;display:block}#mycar{margin-bottom:14px}#mycar small{color:var(--red);font-weight:600}.forms,.goals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:14px}.goals small{display:block;font-size:14px;font-weight:500}.goals .mid{margin:0;background:#1d5588}.fm{min-height:46px;border-radius:12px;background:#fff;border:3px solid #ecdcbc;font-weight:600}.fm[aria-pressed=true]{border-color:var(--red)}h3{margin:18px 0 4px;font-size:21px}.link{background:none;color:#1d5588;font-weight:600;min-height:44px;padding:0 14px 0 0;text-align:left}.pickc small{font-size:14px;font-weight:500}
 [aria-pressed=true].pickc{border-color:var(--red)}.paints{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;margin-bottom:18px}.sw{height:44px;border-radius:11px;border:2px solid var(--woodd)}.sw[aria-pressed=true]{outline:4px solid var(--red);outline-offset:1px}
 select{width:100%;height:48px;margin:0 0 14px;padding:0 12px;border:2px solid var(--woodd);border-radius:13px;background:#fff;color:var(--ink);font:inherit}
 #act{position:absolute;width:max-content;left:50%;bottom:26px;transform:translateX(-50%);min-height:58px;max-width:calc(100% - 32px);padding:8px 26px;border-radius:17px;background:var(--red);color:#fff;font-size:21px;font-weight:700;box-shadow:0 5px 0 #8f1a0d}
@@ -65,7 +65,8 @@ dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:12px 0 16px}d
   <div id="tools">
     <button id="snd" aria-label="Ton an oder aus"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path id="sndw" d="M17 9a4 4 0 0 1 0 6"/></svg></button>
     <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
-    <button id="shops">Shops</button>
+    <button id="shops">Ziele</button>
+    <button id="menu" hidden>Menü<b id="menun" hidden></b></button>
   </div>
   <div id="stick" hidden><i></i></div>
   <div id="pop" aria-live="polite"></div>
@@ -75,15 +76,16 @@ dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:12px 0 16px}d
 <section class="screen" id="start">
   <h1>AutoVerse Lieferfahrt</h1>
   <div class="card">
-    <ul>
+    <ul id="how">
       <li><b>Daumen auflegen:</b> Gas geben</li>
       <li><b>Links und rechts ziehen:</b> lenken</li>
       <li><b>Nach unten ziehen:</b> bremsen, dann rückwärts</li>
     </ul>
     <p>Verdiene Geld mit Paketen, bau eigene Shops und beliefere sie selbst. Du hast <b id="mm"></b>.</p>
+    <button id="mycar" class="pickc" hidden></button><div id="nocar" hidden><p id="nocart"></p><button class="go" id="bscan"></button></div>
     <button class="go" id="bstart" disabled>Lädt …</button>
     <button class="go alt" id="brace" disabled>Zeitrennen</button>
-    <div id="netbox" hidden><button class="go alt blue" id="bnet"></button><small id="netmsg" aria-live="polite"></small><a href="../">Zurück zu AutoVerse</a></div>
+    <div id="netbox" hidden><small id="netmsg" aria-live="polite"></small><button class="link" id="bonline"></button><button class="link" id="btomenu">AutoVerse-Menü</button></div>
   </div>
 </section>
 <section class="screen" id="paused" hidden><span></span><div class="card"><h2>Pause</h2><p>Die Uhr steht.</p><button class="go" id="bcont">Weiterfahren</button><button class="go alt" id="bmenu">Zum Start</button></div><span></span></section>
@@ -92,7 +94,7 @@ dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:12px 0 16px}d
     <dl><dt>Pakete geliefert</dt><dd id="en"></dd><dt>Bestes Ergebnis</dt><dd id="eb"></dd><dt>Bildrate auf diesem Gerät</dt><dd id="ef"></dd></dl>
     <button class="go" id="bagain">Nochmal</button><button class="go alt" id="bfree">Zur freien Fahrt</button></div>
 </section>
-<section class="screen" id="garage" hidden><div class="card"><div id="gbody"></div><button class="go" id="gstart">Losfahren</button><button class="go alt" id="gback">Zurück</button></div></section>
+<section class="screen" id="garage" hidden><div class="card"><div id="gbody"></div><button class="go" id="gdone">Fertig</button></div></section>
 <section class="screen" id="panel" hidden><div class="card"><div id="pbody"></div><button class="go alt" id="pclose">Weiterfahren</button></div></section>
 <script src="three.min.js"></script>
 <script src="world.js"></script>

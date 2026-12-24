@@ -124,6 +124,18 @@
       b.box('plain', Y, 5.5, 13, 2, 1.2, 1, 17); b.box('plain', 0xeeeeee, 5.5, 11, -1, 2.6, 2, 2.6); b.window(5.5, 11.4, 0.35, 1.9, 1.3); b.box('plain', 0x6a6a6a, 5.5, 12.4, -6, 2.6, 1.8, 2.2); b.box('plain', 0x222222, 5.5, 7, 8, 0.1, 6, 0.1); b.box('plain', 0x2f6fae, 5.5, 5, 8, 4.4, 2.1, 2.1);
       [[0xb8402e, 9.6, 0, -2], [0x2f7d5b, 9.6, 2.3, -2], [0x2f6fae, 9.6, 0, 0.9]].forEach(([c, x, y, z]) => { b.box('plain', c, x, y, z, 2.3, 2.3, 5.4 - (z > 0 ? 2.4 : 0)); }); b.solid(-5.5, -1.5, 6); b.solid(6.2, -1, 3.6);
     },
+    bank(b) {
+      for (let i = 0; i < 3; i++) b.box('stone', 0xffffff, 0, -1.6 + i * 0.4, 0.6 - i * 0.5, 15 - i, 2, 12 - i); b.box('stone', 0xf6f1e6, 0, 1.2, -1.6, 12, 6.4, 7);
+      for (let i = 0; i < 6; i++) { const x = -5.5 + i * 2.2; b.cyl('plaster', 0xffffff, x, 1.2, 3.6, 0.5, 0.58, 5.8, 14); b.box('plaster', 0xe9e2d2, x, 6.8, 3.6, 1.4, 0.45, 1.4); b.box('plaster', 0xe9e2d2, x, 1.1, 3.6, 1.4, 0.35, 1.4); }
+      b.box('plaster', 0xf3ecdc, 0, 7.2, 1, 13.4, 1.1, 7.4); b.gable('plaster', 0xf3ecdc, 0, 8.3, 1, 6.7, 3.7, 2.6); for (const f of [-1, 1]) b.geo('tiles', new T.BoxGeometry(7.6, 0.3, 8), SLATE, f * 3.5, 9.75, 1, { rz: -f * 0.37 });
+      b.geo('plain', new T.CylinderGeometry(0.95, 0.95, 0.25, 20), 0xe0ab2c, 0, 9.3, 4.75, { rx: Math.PI / 2 }); b.arch('wood', 0x6d4526, 0, 1.2, 1.9, 2.2, 3.9, 0.25); for (const x of [-3.7, 3.7]) b.window(x, 2.8, 1.95, 1.5, 2.6); b.solid(0, 0, 7);
+    },
+    dealer(b) {
+      b.box('plain', 0xcfd3d6, 0, -1.8, 0.5, 17, 2, 12); b.box('plaster', 0xffffff, 0, 0.2, -3, 14, 5, 5); b.box('plain', 0xf4f4f2, 0, 5.2, -1, 15.4, 0.8, 9.8); b.box('plain', 0xc7372a, 0, 5.35, 3.95, 15.5, 0.5, 0.1);
+      for (let i = 0; i < 4; i++) b.box('win', 0xffffff, -5.25 + i * 3.5, 0.2, 2.6, 3.4, 5, 0.2); for (const x of [-7, 7]) { b.box('win', 0xffffff, x, 0.2, 1, 3.4, 5, 0.2, { ry: Math.PI / 2 }); b.cyl('plain', 0xdddddd, x, 0.2, 3.3, 0.2, 0.2, 5, 8); }
+      for (const [x, c] of [[-5, 0x2a6fb0], [0, 0xf2b632], [5, 0x3f9b4f]]) { b.box('plain', c, x, 0.75, 4.9, 1.8, 0.7, 3.6); b.box('plain', 0x33434e, x, 1.45, 4.7, 1.6, 0.65, 1.9); b.box('plain', c, x, 2.1, 4.7, 1.55, 0.12, 1.7); for (const i of [-1, 1]) for (const j of [-1, 1]) b.geo('plain', new T.CylinderGeometry(0.42, 0.42, 0.3, 10), 0x29292c, x + i * 0.85, 0.65, 4.9 + j * 1.1, { rz: Math.PI / 2 }); }
+      b.solid(-4, 0, 5.4); b.solid(4, 0, 5.4);
+    },
     garage(b) {
       b.box('brick', 0xffffff, 0, -2, -1, 13, 7.6, 8); b.box('plain', 0xe9e4da, 0, 5.6, -1, 13.6, 0.7, 8.6); for (const x of [-3.7, 1]) { b.box('plain', 0xd9dde0, x, 0, 3.05, 3.9, 4, 0.2); for (let i = 1; i < 8; i++) b.box('plain', 0xa8b0b6, x, i * 0.5, 3.16, 3.9, 0.07, 0.05); } b.box('wood', 0x3d6d8e, 4.9, 0, 3.05, 1.5, 2.9, 0.2); b.box('plain', 0xc7372a, -1.3, 4.5, 3.2, 9, 1.4, 0.3); b.box('plain', 0xffffff, -1.3, 5, 3.4, 6.5, 0.35, 0.05);
       for (const [x, z, n] of [[7.6, 2, 4], [7.8, 0.4, 3], [-7.6, 2.4, 3]]) for (let i = 0; i < n; i++) b.geo('plain', new T.TorusGeometry(0.62, 0.28, 7, 14), 0x29292c, x, 0.3 + i * 0.55, z, { rx: Math.PI / 2 }); b.cyl('plain', 0x4d8a4a, -8.2, 0, 0.6, 0.6, 0.6, 1.6, 12); b.solid(-3, -1, 5.2); b.solid(3, -1, 5.2);
@@ -153,5 +165,10 @@
     const b = Builder(p.bx, p.by, p.bz, p.ry); b.box('plain', 0xcdb487, 0, -0.42, 0, 9.6, 0.5, 8); for (const x of [-4.8, 4.8]) for (const z of [-4, 0, 4]) b.box('wood', 0xc99a62, x, 0, z, 0.3, 1.2, 0.3); for (const x of [-4.8, 4.8]) b.box('wood', 0xe3bd86, x, 0.7, 0, 0.14, 0.3, 8); b.box('wood', 0xe3bd86, 0, 0.7, -4, 9.6, 0.3, 0.14); for (const x of [-1.9, 1.9]) b.box('wood', 0x7a5433, x, 0, 3, 0.25, 3, 0.25);
     const g = b.done(), m = new T.Mesh(new T.PlaneGeometry(5.6, 1.5), new T.MeshBasicMaterial({ map: signTex('Bauplatz frei', '#2f7d5b'), side: T.DoubleSide })), v = new T.Vector3(0, 2.8, 3.2).applyMatrix4(new T.Matrix4().makeRotationY(p.ry)); m.position.set(p.bx + v.x, p.by + v.y, p.bz + v.z); m.rotation.y = p.ry; g.add(m); return g;
   }
-  window.Buildings = { Builder, PLACE, shop, plot, crate, merge: (parts) => { const b = Builder(0, 0, 0, 0); parts.forEach((q) => b.geo('plain', q[0], q[1], 0, 0, 0)); return b.done().children[0].geometry; } };
+  /* Schild an der Straße, damit man die Gebäude erkennt */
+  function sign(p, y, text, color) {
+    const ry = Math.atan2(p.x - p.bx, p.z - p.bz), d = Math.hypot(p.x - p.bx, p.z - p.bz) - 8.2, s = Math.sin(ry), k = Math.cos(ry), lx = 9.5, x = p.bx + s * d + k * lx, z = p.bz + k * d - s * lx, b = Builder(x, y(x, z), z, ry);
+    for (const f of [-2.6, 2.6]) b.box('wood', 0x8a6340, f, -1, 0, 0.35, 5.4, 0.35); const g = b.done(), m = new T.Mesh(new T.PlaneGeometry(6.8, 1.55), new T.MeshBasicMaterial({ map: signTex(text, color), side: T.DoubleSide })); m.position.set(x + s * 0.25, y(x, z) + 3.6, z + k * 0.25); m.rotation.y = ry; g.add(m); return g;
+  }
+  window.Buildings = { Builder, PLACE, shop, plot, sign, crate, merge: (parts) => { const b = Builder(0, 0, 0, 0); parts.forEach((q) => b.geo('plain', q[0], q[1], 0, 0, 0)); return b.done().children[0].geometry; } };
 })();

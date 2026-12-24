@@ -24,7 +24,7 @@
 
   const devName = () => { const ua = navigator.userAgent; return /iPad/.test(ua) ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : 'Computer'; };
 
-  const driveLink = '<a class="btn pri block" style="margin-top:12px" href="fahren/">🚗 Zusammen fahren</a>';
+  const driveLink = '<button class="btn pri block" style="margin-top:12px" data-act="drive">🚗 Zusammen fahren</button>';
   V.online = (code) => {
     const st = O.status();
     if (O.mode === 'host') {

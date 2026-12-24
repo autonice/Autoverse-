@@ -2,11 +2,14 @@
 (function () {
   'use strict';
   const $ = (i) => document.getElementById(i), T3 = window.THREE, WD = window.World, { clamp } = WD;
+  let AVD = null; try { AVD = window.parent !== window && window.parent.AutoVerse ? window.parent.AutoVerse.Drive : null; } catch (e) { /* fremde Seite */ }
+  if (!AVD && location.pathname.includes('/fahren/')) { location.replace('../#drive'); return; } // immer innerhalb von AutoVerse
   const SAVE = 'av-lieferfahrt-1';
   const SH = window.Shops, NET = window.Net; let saveKey = SAVE, raw = null; try { raw = JSON.parse(localStorage.getItem(SAVE)); } catch (e) { /* privat */ }
   let acctT = 0, acctLast = '';
   const store = () => { save.ts = Date.now(); try { localStorage.setItem(saveKey, JSON.stringify(save)); } catch (e) { /* privat */ } };
   const syncAcct = () => { const j = JSON.stringify([save.money, save.shops]); if (!NET.online || j === acctLast) return; acctLast = j; acctT = 0; NET.saveAcct(save); };
+  const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
   const euro = (n) => Math.round(n).toLocaleString('de-DE') + '\u00a0€';
 
   let rend;
@@ -42,7 +45,7 @@
   const BD = window.Buildings, rnd = w.rnd, solids = []; // solids: {x,z,r}
   const M = new T3.Matrix4(), Q = new T3.Quaternion(), V = new T3.Vector3(), V2 = new T3.Vector3(), E = new T3.Euler(), ONE = new T3.Vector3(1, 1, 1), UP = new T3.Vector3(0, 1, 0);
   const add = (geo, col, x, y, z, ry) => { const m = new T3.Mesh(geo, lam(col)); m.position.set(x, y, z); if (ry) m.rotation.y = ry; m.castShadow = true; scene.add(m); return m; };
-  for (const p of w.places) { const b = BD.Builder(p.bx, w.at(p.bx, p.bz), p.bz, Math.atan2(p.x - p.bx, p.z - p.bz)); BD.PLACE[p.kind](b); scene.add(b.done()); solids.push(...b.solids); }
+  for (const p of w.places) { const b = BD.Builder(p.bx, w.at(p.bx, p.bz), p.bz, Math.atan2(p.x - p.bx, p.z - p.bz)); BD.PLACE[p.kind](b); scene.add(b.done()); solids.push(...b.solids); scene.add(BD.sign(p, w.at, p.name, p.menu ? '#1d5588' : '#6b4326')); }
   { const b = BD.Builder(0, 0, 0, 0); // steinerne Brückenbrüstung
     for (const rd of w.roads) rd.pts.forEach((p) => { if (!p.bridge) return; const l = Math.hypot(p.dx, p.dz), nx = p.dz / l, nz = -p.dx / l, a = Math.atan2(p.dx, p.dz); for (const s of [-1, 1]) { b.box('stone', 0xf4efe6, p.x + nx * 6.5 * s, p.y - 1.5, p.z + nz * 6.5 * s, 0.8, 2.7, 3.9, { ry: a }); b.box('stone', 0xd9d2c6, p.x + nx * 6.5 * s, p.y + 1.2, p.z + nz * 6.5 * s, 1.1, 0.25, 3.9, { ry: a }); } });
     scene.add(b.done()); }
@@ -89,29 +92,38 @@
   const n3 = new T3.Vector3(), fw = new T3.Vector3(), rt = new T3.Vector3();
   /* ---------- Auto: roter Holz-Pickup ---------- */
   const car = new T3.Group(), body = new T3.Group(); car.add(body); scene.add(car);
+  const forms = {}, FORMS = { pickup: 'Pickup', klein: 'Kleinwagen', sport: 'Sportwagen', bus: 'Transporter' }, BOXAT = { pickup: [2.2, -1.5], klein: [3.45, -0.6], sport: [2.8, -0.4], bus: [3.7, -0.4] };
   const wheels = [], fronts = []; let box; const paint = new T3.MeshPhongMaterial({ color: 0xd8321f, shininess: 70, specular: 0x886655 });
   {
     const part = (g, c, x, y, z) => { const m = new T3.Mesh(g, typeof c === 'number' ? lam(c) : c); m.position.set(x, y, z); m.castShadow = true; body.add(m); return m; };
     const rounded = (pts, wd, bev) => { const s = new T3.Shape(); pts.forEach((p, i) => i ? s.lineTo(...p) : s.moveTo(...p)); s.closePath(); const g = new T3.ExtrudeGeometry(s, { depth: wd - bev * 2, bevelSize: bev, bevelThickness: bev, bevelSegments: 2 }); g.translate(0, 0, -(wd - bev * 2) / 2); g.rotateY(-Math.PI / 2); return g; };
-    part(rounded([[-2.5, 0.65], [2.45, 0.65], [2.5, 1.25], [1.7, 1.5], [-2.5, 1.5]], 2.3, 0.14), paint, 0, 0, 0);
-    part(rounded([[-0.35, 1.5], [1.3, 1.5], [0.7, 2.55], [-0.2, 2.55]], 2, 0.12), paint, 0, 0, 0);
-    part(rounded([[-0.15, 1.72], [1.12, 1.72], [0.66, 2.42], [-0.06, 2.42]], 2.1, 0.06), 0x3c5566, 0, 0, 0);
-    const ws = part(new T3.PlaneGeometry(1.5, 0.95), 0x9fd0e2, 0, 2.05, 1.2); ws.rotation.x = -0.52; ws.castShadow = false;
-    for (const s of [-1, 1]) { part(new T3.BoxGeometry(0.18, 0.6, 2.1), 0xe2b377, s * 1.12, 1.85, -1.55); part(new T3.CylinderGeometry(0.24, 0.24, 0.12, 12).rotateX(Math.PI / 2), 0xfff3b8, s * 0.75, 1.1, 2.62); part(new T3.BoxGeometry(0.4, 0.22, 0.1), 0x7d1208, s * 0.8, 1.15, -2.66); }
-    part(new T3.BoxGeometry(2.4, 0.6, 0.18), 0xe2b377, 0, 1.85, -2.55); part(new T3.BoxGeometry(2.5, 0.25, 0.3), 0xf3ead6, 0, 0.75, 2.6); part(new T3.BoxGeometry(2.5, 0.25, 0.3), 0xf3ead6, 0, 0.75, -2.6);
+    let into = body; const part0 = part;
+    const P2 = (g, c, x, y, z) => { const m = part0(g, c, x, y, z); into.add(m); return m; };
+    const glass = (z0, y0, z1, y1, wd) => { const t = Math.atan2(z0 - z1, y1 - y0), s = Math.sign(z0) || 1, m = P2(new T3.BoxGeometry(wd, Math.hypot(z1 - z0, y1 - y0) * 0.8, 0.06), 0x9fd0e2, 0, (y0 + y1) / 2 + 0.06, (z0 + z1) / 2 + 0.13 * s); m.rotation.x = -t; m.castShadow = false; };
+    const FORM = {
+      pickup() { P2(rounded([[-2.5, 0.65], [2.45, 0.65], [2.5, 1.25], [1.7, 1.5], [-2.5, 1.5]], 2.3, 0.14), paint, 0, 0, 0); P2(rounded([[-0.35, 1.5], [1.3, 1.5], [0.7, 2.55], [-0.2, 2.55]], 2, 0.12), paint, 0, 0, 0); P2(rounded([[-0.15, 1.72], [1.12, 1.72], [0.66, 2.42], [-0.06, 2.42]], 2.1, 0.06), 0x3c5566, 0, 0, 0); glass(1.3, 1.5, 0.7, 2.55, 1.5);
+        for (const s of [-1, 1]) P2(new T3.BoxGeometry(0.18, 0.6, 2.1), 0xe2b377, s * 1.12, 1.85, -1.55); P2(new T3.BoxGeometry(2.4, 0.6, 0.18), 0xe2b377, 0, 1.85, -2.55); },
+      klein() { P2(rounded([[-2.5, 0.65], [2.45, 0.65], [2.5, 1.25], [1.8, 1.55], [-2.5, 1.6]], 2.3, 0.14), paint, 0, 0, 0); P2(rounded([[-2.2, 1.6], [1.25, 1.55], [0.55, 2.7], [-1.7, 2.7]], 2, 0.14), paint, 0, 0, 0); P2(rounded([[-1.9, 1.8], [-0.7, 1.8], [-0.7, 2.55], [-1.6, 2.55]], 2.12, 0.05), 0x3c5566, 0, 0, 0); P2(rounded([[-0.45, 1.8], [0.95, 1.8], [0.45, 2.55], [-0.45, 2.55]], 2.12, 0.05), 0x3c5566, 0, 0, 0); glass(1.25, 1.55, 0.55, 2.7, 1.6); glass(-2.2, 1.6, -1.7, 2.7, 1.6); },
+      sport() { P2(rounded([[-2.5, 0.55], [2.5, 0.55], [2.55, 0.95], [0.9, 1.3], [-2.4, 1.5]], 2.4, 0.14), paint, 0, 0, 0); P2(rounded([[-1.7, 1.4], [1, 1.25], [0.05, 2.02], [-0.9, 2.02]], 1.9, 0.12), paint, 0, 0, 0); P2(rounded([[-1.1, 1.55], [0.6, 1.5], [0, 1.92], [-0.8, 1.92]], 2.02, 0.05), 0x2f3d48, 0, 0, 0); glass(1, 1.25, 0.05, 2.02, 1.5); P2(new T3.BoxGeometry(0.34, 0.05, 1.5), 0xffffff, 0, 1.37, 1.55).rotation.x = 0.21; for (const s of [-0.8, 0.8]) P2(new T3.BoxGeometry(0.14, 0.5, 0.2), 0x2d2d31, s, 1.8, -2.25); P2(new T3.BoxGeometry(2.3, 0.1, 0.6), paint, 0, 2.06, -2.3); },
+      bus() { P2(rounded([[-2.5, 0.65], [2.5, 0.65], [2.5, 1.6], [2.05, 2.95], [-2.5, 2.95]], 2.3, 0.16), paint, 0, 0, 0); for (const [a, b] of [[-2.2, -0.9], [-0.7, 0.6], [0.8, 1.85]]) P2(rounded([[a, 1.8], [b + (b > 1 ? 0.15 : 0), 1.8], [b, 2.65], [a, 2.65]], 2.42, 0.05), 0x3c5566, 0, 0, 0); glass(2.5, 1.6, 2.05, 2.95, 1.9); P2(new T3.BoxGeometry(2.42, 0.22, 4.7), 0xf3ead6, 0, 1.45, 0); }
+    };
+    for (const k in FORM) { into = forms[k] = new T3.Group(); body.add(into); FORM[k](); }
+    into = body; for (const s of [-1, 1]) { P2(new T3.CylinderGeometry(0.24, 0.24, 0.12, 12).rotateX(Math.PI / 2), 0xfff3b8, s * 0.75, 1.02, 2.64); P2(new T3.BoxGeometry(0.4, 0.22, 0.1), 0x7d1208, s * 0.8, 1.15, -2.66); }
+    P2(new T3.BoxGeometry(2.5, 0.25, 0.3), 0xf3ead6, 0, 0.75, 2.6); P2(new T3.BoxGeometry(2.5, 0.25, 0.3), 0xf3ead6, 0, 0.75, -2.6);
     for (const [x, z] of [[-1.15, 1.6], [1.15, 1.6], [-1.15, -1.6], [1.15, -1.6]]) { const g = new T3.Group(); g.position.set(x, 0.62, z); const t = new T3.Mesh(new T3.CylinderGeometry(0.62, 0.62, 0.5, 16).rotateZ(Math.PI / 2), lam(0x2d2d31)), h = new T3.Mesh(new T3.BoxGeometry(0.54, 0.34, 0.34), lam(0xf3ead6)); t.castShadow = true; const r = new T3.Group(); r.add(t, h); g.add(r); car.add(g); wheels.push(r); if (z > 0) fronts.push(g); }
     box = new T3.Group(); const b = new T3.Mesh(new T3.BoxGeometry(1.7, 1.3, 1.6), lam(0xf2c14b)), r1 = new T3.Mesh(new T3.BoxGeometry(1.74, 1.34, 0.32), lam(0x2f7fc4)), r2 = new T3.Mesh(new T3.BoxGeometry(0.32, 1.34, 1.64), lam(0x2f7fc4)); b.castShadow = true; box.add(b, r1, r2); box.position.set(0, 2.2, -1.5); box.visible = false; body.add(box);
   }
   /* Autos der anderen: ein zusammengefasstes Netz je Auto, dazu Paket und Namensschild */
+  const setForm = (k) => { if (!forms[k]) k = 'pickup'; for (const f in forms) forms[f].visible = f === k; box.position.set(0, ...BOXAT[k]); return k; }; let myForm = setForm('pickup');
   const others = {}; let myTop = 0;
-  const carParts = (root, tint) => { car.updateMatrixWorld(true); const inv = car.matrixWorld.clone().invert(), out = []; root.traverse((o) => { if (!o.isMesh || (root === car && o.parent === box)) return; let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(inv.clone().multiply(o.matrixWorld)); out.push([g, o.material === paint ? tint : o.material.color.getHex()]); }); return BD.merge(out); };
+  const carParts = (root, tint, form) => { setForm(form); car.updateMatrixWorld(true); const inv = car.matrixWorld.clone().invert(), out = []; root.traverseVisible((o) => { if (!o.isMesh || (root === car && o.parent === box)) return; let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(inv.clone().multiply(o.matrixWorld)); out.push([g, o.material === paint ? tint : o.material.color.getHex()]); }); setForm(myForm); return BD.merge(out); };
+  const boxParts = (form) => { const v = box.visible; box.visible = true; const g = carParts(box, 0, form); box.visible = v; return g; };
   const vmat = lam(0xffffff, { vertexColors: true }), hexOf = (h) => /^#[0-9a-f]{6}$/i.test(h) ? parseInt(h.slice(1), 16) : 0xd8321f;
-  let rest = null; // Auto in Ruhelage als Vorlage
   const nameTag = (t) => { const cn = document.createElement('canvas'); cn.width = 256; cn.height = 64; const g = cn.getContext('2d'); g.font = '600 34px Fredoka, "Arial Rounded MT Bold", sans-serif'; const wd = Math.min(250, g.measureText(t).width + 32); g.fillStyle = 'rgba(59,36,21,.78)'; g.beginPath(); g.roundRect ? g.roundRect(128 - wd / 2, 6, wd, 52, 16) : g.rect(128 - wd / 2, 6, wd, 52); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 128, 34, 226); const s = new T3.Sprite(new T3.SpriteMaterial({ map: new T3.CanvasTexture(cn), depthWrite: false })); s.scale.set(6.4, 1.6, 1); s.position.y = 4.6; return s; };
   const dropOther = (u) => { const o = others[u]; if (!o) return; scene.remove(o.g); o.m.geometry.dispose(); o.b.geometry.dispose(); o.tag.material.map.dispose(); o.tag.material.dispose(); delete others[u]; };
   const syncCars = () => {
     for (const u in others) if (!NET.cars[u] || JSON.stringify(NET.cars[u]) !== others[u].sig) dropOther(u);
-    for (const u in NET.cars) { const v = NET.cars[u]; if (u === NET.uid || others[u] || !v) continue; const g = new T3.Group(), m = new T3.Mesh(carParts(car, hexOf(v.c)), vmat), b = new T3.Mesh(carParts(box, 0), vmat); m.castShadow = b.castShadow = true; const tag = nameTag(String(v.n || '?').slice(0, 24)); g.add(m, b, tag); g.visible = false; scene.add(g); others[u] = { g, m, b, tag, sig: JSON.stringify(v), name: String(v.n || '?'), t: 0, x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, w: 0, px: 0, pz: 0, ph: 0, py: 0, up: new T3.Vector3(0, 1, 0), has: false }; }
+    for (const u in NET.cars) { const v = NET.cars[u]; if (u === NET.uid || others[u] || !v) continue; const g = new T3.Group(), m = new T3.Mesh(carParts(car, hexOf(v.c), v.b), vmat), b = new T3.Mesh(boxParts(v.b), vmat); m.castShadow = b.castShadow = true; const tag = nameTag(String(v.n || '?').slice(0, 24)); g.add(m, b, tag); g.visible = false; scene.add(g); others[u] = { g, m, b, tag, sig: JSON.stringify(v), name: String(v.n || '?'), t: 0, x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, w: 0, px: 0, pz: 0, ph: 0, py: 0, up: new T3.Vector3(0, 1, 0), has: false }; }
     $('crew').textContent = NET.online ? Object.keys(others).length + 1 + ' online' : '';
   };
   // Paket: x, z, Höhe, Richtung, vx, vz, Drehrate, Merker (1 = Luft, 2 = Ladung)
@@ -154,19 +166,19 @@
     return list[(Math.random() * Math.min(list.length, 3 + done)) | 0];
   };
   const legTime = (d) => 3 + d / 23 * Math.max(0.45, 1.2 - done * 0.09);
-  const label = () => goto ? 'Fahr zum Bauplatz' : goods ? (carrying ? 'Beliefern: ' + goods.shop.name : 'Ware holen: ' + target.name) : (carrying ? 'Liefern: ' : 'Abholen: ') + target.name;
+  const label = () => goto ? (goto.menu ? 'Fahr zu: ' + goto.name : 'Fahr zum Bauplatz') : goods ? (carrying ? 'Beliefern: ' + goods.shop.name : 'Ware holen: ' + target.name) : (carrying ? 'Liefern: ' : 'Abholen: ') + target.name;
   const setTarget = (o) => { target = o.p; fld = o.f; legT = legTime(o.d); late = false; mark.position.set(target.x, w.at(target.x, target.z) + 0.3, target.z); $('jobt').textContent = label(); if (carrying && !goods) pay = Math.round((60 + o.d * 0.6) / 10) * 10; if (!race) time = Math.round(legT * 1.25) + 2; };
   const aim = (p) => { const f = w.field(p.x, p.z); setTarget({ p, f, d: roadTo(f) }); };
-  const money = () => { $('cash').textContent = euro(race ? cash : save.money); };
+  const money = () => { $('cash').textContent = euro(race ? cash : save.money) + (race ? '' : ' Fahrgeld'); };
   const cheer = () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.08, 0.22));
   const confetti = () => { for (let i = 0; i < 14; i++) puff(c.x, c.y + 2, c.z, 5 + Math.random() * 4, [0xffdf4d, 0xd8432f, 0x3d8fd1][i % 3], 1.1); };
   const load = (on, col1) => { carrying = on; box.visible = on; if (on) box.children[0].material.color.setHex(col1 || 0xf2c14b); };
   const nextOrder = (ex) => { goods = goto = null; load(false); setTarget(pick(ex)); };
   const reach = () => {
     const here = target;
-    if (goto) { if (!goto.type) { pop('Hier kannst du bauen'); tone(660, 0, 0.2); } goto = null; nextOrder([]); return; }
+    if (goto) { if (!goto.type) { pop(goto.menu ? 'Halte hier an' : 'Hier kannst du bauen'); tone(660, 0, 0.2); } goto = null; nextOrder([]); return; }
     if (goods) {
-      if (!carrying) { const cost0 = save.money, n = SH.buyGoods(save, goods.shop); if (!n) { pop('Zu wenig Geld für Ware'); nextOrder([here]); return; } goods.n = n; load(true, SH.type(goods.shop).stripe); aim(w.plots[goods.shop.plot]); pop(n + ' Kisten geladen\n−' + euro(cost0 - save.money)); tone(520, 0, 0.12); tone(780, 0.1, 0.2); }
+      if (!carrying) { const cost0 = save.money, n = SH.buyGoods(save, goods.shop); if (!n) { pop('Zu wenig Fahrgeld für Ware'); nextOrder([here]); return; } goods.n = n; load(true, SH.type(goods.shop).stripe); aim(w.plots[goods.shop.plot]); pop(n + ' Kisten geladen\n−' + euro(cost0 - save.money)); tone(520, 0, 0.12); tone(780, 0.1, 0.2); }
       else { SH.fill(goods.shop, goods.n); pop(goods.shop.name + '\nLager gefüllt'); confetti(); cheer(); nextOrder([]); }
       money(); store(); return;
     }
@@ -178,12 +190,13 @@
   $('pop').style.whiteSpace = 'pre-line';
 
   const show = (id) => ['start', 'paused', 'end', 'panel', 'garage'].forEach((k) => { $(k).hidden = k !== id; });
-  const startRun = (isRace) => { audio(); race = isRace; time = cash = done = 0; goods = goto = null; load(false); fps = { n: 0, t: 0 }; slow = 0; towers.forEach(setTower); trees.forEach((t, i) => { if (t.f) { t.f = 0; t.hit = false; putTree(t, i); } }); placeCar(START.x, START.z, START.h); camH = c.h; snapCam(); setTarget(pick([])); if (race) time = 20 + legT; money(); $('shops').hidden = race; mode = 'run'; clearTouch(); show(null); $('hud').hidden = false; pop('Los!'); };
+  const startRun = (isRace) => { audio(); race = isRace; time = cash = done = 0; goods = goto = null; load(false); fps = { n: 0, t: 0 }; slow = 0; towers.forEach(setTower); trees.forEach((t, i) => { if (t.f) { t.f = 0; t.hit = false; putTree(t, i); } }); placeCar(START.x, START.z, START.h); camH = c.h; snapCam(); setTarget(pick([])); if (race) time = 20 + legT; money(); $('shops').hidden = race; $('menu').hidden = race || !AVD; mode = 'run'; clearTouch(); show(null); $('hud').hidden = false; pop('Los!'); pref('av-fahren-geuebt', '1'); if (AVD) setTimeout(() => { $('how').hidden = true; }, 500); };
   const endRun = () => { mode = 'end'; clearTouch(); if (engG) engG.gain.setTargetAtTime(0, ac.currentTime, 0.1); const rec = cash > save.best; save.runs++; save.money += cash; if (rec) save.best = cash; store(); $('eh').textContent = rec && save.runs > 1 ? 'Neuer Rekord' : 'Zeit abgelaufen'; $('em').textContent = euro(cash); $('en').textContent = done; $('eb').textContent = euro(save.best); $('ef').textContent = fps.t > 1 ? Math.round(fps.n / fps.t) + ' pro Sekunde' : 'nicht gemessen'; $('hud').hidden = true; show('end'); tone(392, 0, 0.3); tone(262, 0.25, 0.5); };
   const pause = () => { if (mode !== 'run') return; mode = 'pause'; clearTouch(); if (engG) engG.gain.setTargetAtTime(0, ac.currentTime, 0.05); show('paused'); };
-  $('bstart').onclick = () => { if (NET.online) offline(); startRun(false); }; $('bfree').onclick = () => startRun(false); $('brace').onclick = $('bagain').onclick = () => startRun(true);
-  const toMenu = () => { mode = 'menu'; clearTouch(); store(); syncAcct(); $('hud').hidden = true; $('mm').textContent = euro(save.money); show('start'); };
-  $('bmenu').onclick = toMenu; $('mm').textContent = euro(save.money); addEventListener('pagehide', () => { store(); syncAcct(); });
+  $('bstart').onclick = $('bfree').onclick = () => begin(false); $('brace').onclick = $('bagain').onclick = () => begin(true);
+  const toMenu = () => { mode = 'menu'; clearTouch(); store(); syncAcct(); $('hud').hidden = true; $('mm').textContent = euro(save.money) + (AVD ? ' Fahrgeld' : ''); show('start'); if (AVD) startUi(); };
+  $('how').hidden = !!AVD && save.runs + (pref('av-fahren-geuebt') ? 1 : 0) > 0;
+  $('bmenu').onclick = toMenu; $('mm').textContent = euro(save.money) + (AVD ? ' Fahrgeld' : ''); addEventListener('pagehide', () => { store(); syncAcct(); });
   $('bcont').onclick = () => { audio(); mode = 'run'; show(null); };
   $('pause').onclick = pause; document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
   const sndUi = () => { $('sndw').setAttribute('d', save.mute ? 'M17 9l5 6M22 9l-5 6' : 'M17 9a4 4 0 0 1 0 6'); $('snd').setAttribute('aria-pressed', String(!save.mute)); };
@@ -198,39 +211,44 @@
   const nameField = (v, ph) => { const i = document.createElement('input'); i.id = 'sname'; i.maxLength = 18; i.value = v; i.placeholder = ph; i.autocomplete = 'off'; i.enterKeyHint = 'done'; i.setAttribute('aria-label', 'Name des Shops'); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); }); return i; };
   const fetchGoods = (q) => { goto = null; goods = { shop: q, n: 0 }; load(false); aim(w.places.find((p) => p.kind === 'crane')); closePanel(); };
   const busy = () => goods && carrying; // Ware an Bord: erst abliefern
-  const goodsBtn = (q) => { const n = SH.units(save, q), t = SH.type(q); return q.stock >= SH.cap(q) ? btn('Lager voll', null, true) : busy() ? btn('Erst Ware abliefern', null, true) : !n ? btn('Zu wenig Geld für Ware', null, true) : btn('Ware holen (' + n + ' für ' + euro(n * t.buy) + ')', () => fetchGoods(q)); };
+  const goodsBtn = (q) => { const n = SH.units(save, q), t = SH.type(q); return q.stock >= SH.cap(q) ? btn('Lager voll', null, true) : busy() ? btn('Erst Ware abliefern', null, true) : !n ? btn('Zu wenig Fahrgeld für Ware', null, true) : btn('Ware holen (' + n + ' für ' + euro(n * t.buy) + ')', () => fetchGoods(q)); };
   const shopPanel = (i) => openPanel((p) => {
     const q = shopAt(i);
     const rv = rival(i); if (rv) { p.append(el('h2', rv.name), el('p', SH.TYPES.find((t) => t.id === rv.type).name + ', Stufe ' + rv.lvl + '. Gehört ' + rv.owner + '.')); return; }
     if (!q) {
-      p.append(el('h2', 'Shop bauen'), el('p', 'Du hast ' + euro(save.money) + '.')); const nm = nameField('', 'Name, z. B. Michls Laden'); p.append(nm);
+      p.append(el('h2', 'Shop bauen'), el('p', 'Du hast ' + euro(save.money) + ' Fahrgeld.')); const nm = nameField('', 'Name, z. B. Michls Laden'); p.append(nm);
       for (const t of SH.TYPES) { const row = el('div', null, 'row'), d = el('div'); d.append(el('b', t.name), el('small', 'Ware ' + euro(t.buy) + ', verkauft für ' + euro(t.sell))); row.append(d, btn(euro(t.price), async () => { if (save.money < t.price) return; const nam = SH.cleanName(nm.value, t); if (NET.online) { p.querySelectorAll('button').forEach((b) => { b.disabled = true; }); if (!(await NET.claim(i, { o: NET.pid, t: t.id, n: nam, l: 1 }))) { closePanel(); pop('Bauplatz nicht frei\noder keine Verbindung'); return; } } const n = SH.build(save, i, t.id, nam); if (!n) return; store(); syncAcct(); drawPlot(i); clearSolid(i); confetti(); cheer(); shopPanel(i); }, save.money < t.price)); p.append(row); }
       return;
     }
     const nm = nameField(q.name, SH.type(q).name); nm.onchange = () => { q.name = SH.cleanName(nm.value, SH.type(q)); nm.value = q.name; drawPlot(i); store(); tell(q); };
-    p.append(el('h2', SH.type(q).name + ', Stufe ' + q.lvl), nm); const dl = el('dl'); for (const [a, b] of [['Lager', q.stock + ' von ' + SH.cap(q)], ['Verkaufspreis', euro(SH.sell(q))], ['In der Kasse', euro(q.till)], ['Dein Geld', euro(save.money)]]) dl.append(el('dt', a), el('dd', b)); p.append(dl, goodsBtn(q)); if (carrying && !goods) p.append(el('small', 'Achtung: Ware holen bricht dein aktuelles Paket ab.'));
+    p.append(el('h2', SH.type(q).name + ', Stufe ' + q.lvl), nm); const dl = el('dl'); for (const [a, b] of [['Lager', q.stock + ' von ' + SH.cap(q)], ['Verkaufspreis', euro(SH.sell(q))], ['In der Kasse', euro(q.till)], ['Dein Fahrgeld', euro(save.money)]]) dl.append(el('dt', a), el('dd', b)); p.append(dl, goodsBtn(q)); if (carrying && !goods) p.append(el('small', 'Achtung: Ware holen bricht dein aktuelles Paket ab.'));
     const u = SH.upCost(q); p.append(u ? btn('Ausbauen für ' + euro(u), () => { if (SH.upgrade(save, q)) { store(); syncAcct(); tell(q); drawPlot(i); cheer(); shopPanel(i); } }, save.money < u) : btn('Voll ausgebaut', null, true), el('small', u ? 'Ausbau: größeres Lager, bessere Preise, schnellerer Verkauf.' : ''));
   });
   const tell = (q) => { if (NET.online) NET.claim(q.plot, { o: NET.pid, t: q.type, n: q.name, l: q.lvl }); };
   const clearSolid = (i) => { const p = w.plots[i]; if (Math.hypot(c.x - p.bx, c.z - p.bz) < 7) { c.x = p.x; c.z = p.z; c.vx = c.vz = 0; c.y = ground(c.x, c.z); } };
   $('shops').onclick = () => { if (mode !== 'run') return; openPanel((p) => {
-    p.append(el('h2', 'Meine Shops'));
+    p.append(el('h2', 'Ziele')); if (AVD) { p.append(el('p', 'Fahr hin und halte an, dann öffnet sich das AutoVerse-Menü.')); const g = el('div', null, 'goals'); for (const q of w.places) if (q.menu) { const bb = btn(q.name, () => { goods = null; load(false); goto = q; aim(q); closePanel(); }, busy()); bb.append(el('small', q.what)); g.append(bb); } p.append(g); }
+    p.append(el('h3', 'Meine Insel-Shops'));
     if (!save.shops.length) p.append(el('p', 'Noch keiner. Eine Bäckerei kostet ' + euro(SH.TYPES[0].price) + '. Dann holst du am Hafen Ware, bringst sie hin und leerst später im Vorbeifahren die Kasse.'));
     for (const q of save.shops) { const row = el('div', null, 'shop'); row.append(el('b', q.name), el('small', 'Lager ' + q.stock + ' von ' + SH.cap(q) + ', Kasse ' + euro(q.till)), goodsBtn(q), q.till && !busy() ? btn('Kasse leeren fahren', () => { goods = null; load(false); goto = q; aim(w.plots[q.plot]); $('jobt').textContent = 'Kasse leeren: ' + q.name; closePanel(); }) : ''); p.append(row); }
-    const free = w.plots.filter((q, i) => !shopAt(i) && !rival(i)); if (free.length) p.append(btn('Zum nächsten freien Bauplatz', () => { goods = null; load(false); let b = null; for (const q of free) { const f = w.field(q.x, q.z), d = roadTo(f); if (!b || d < b.d) b = { p: q, f, d }; } goto = b.p; setTarget(b); closePanel(); }, busy()), el('small', 'Ein laufender Paketauftrag wird dabei abgebrochen. Shops verkaufen nur, während du fährst.')); }); };
-  $('act').onclick = () => { if (near !== null && mode === 'run') shopPanel(near); };
+    const free = w.plots.filter((q, i) => !shopAt(i) && !rival(i)); if (free.length) p.append(btn('Zum nächsten freien Bauplatz', () => { goods = null; load(false); let b = null; for (const q of free) { const f = w.field(q.x, q.z), d = roadTo(f); if (!b || d < b.d) b = { p: q, f, d }; } goto = b.p; setTarget(b); closePanel(); }, busy()), el('small', 'Ein neues Ziel bricht den laufenden Paketauftrag ab. Insel-Shops verkaufen nur, während du fährst.')); }); };
+  $('act').onclick = () => { if (near === null || mode !== 'run') return; if (near.menu) leaveTo(near.menu); else shopPanel(near); };
+  /* in ein AutoVerse-Menü und später an derselben Stelle weiter */
+  let away = false;
+  const leaveTo = (key) => { if (!AVD) return; if (mode === 'run') { away = true; mode = 'pause'; c.vx = c.vz = 0; clearTouch(); if (engG) engG.gain.setTargetAtTime(0, ac.currentTime, 0.05); } store(); syncAcct(); AVD.menu(key); };
+  $('menu').onclick = () => leaveTo('home');
   function shopTick(dt) {
     for (const q of SH.tick(save, dt)) { pop(q.name + '\nLager leer'); tone(330, 0, 0.2); }
     near = null; const sp = Math.hypot(c.vx, c.vz);
+    if (AVD && sp < 7) for (const p of w.places) if (p.menu && Math.min(Math.hypot(p.x - c.x, p.z - c.z), Math.hypot(p.bx - c.x, p.bz - c.z) - 5) < 11) near = p;
     w.plots.forEach((p, i) => { const d = Math.min(Math.hypot(p.x - c.x, p.z - c.z), Math.hypot(p.bx - c.x, p.bz - c.z) - 2); if (d > 13) return; const q = shopAt(i); if (sp < 7) near = i; if (q && q.till && d < 12) { const n = SH.empty(save, q); pop('Kasse geleert\n+' + euro(n)); cheer(); money(); store(); } });
-    $('act').hidden = near === null; if (near !== null) { const q = shopAt(near); $('act').textContent = q ? 'Shop öffnen' : rival(near) ? 'Shop ansehen' : 'Shop bauen'; }
+    $('act').hidden = near === null; if (near !== null && near.menu) $('act').textContent = near.act; else if (near !== null) { const q = shopAt(near); $('act').textContent = q ? 'Shop öffnen' : rival(near) ? 'Shop ansehen' : 'Shop bauen'; }
     tillT += dt; if (tillT > 5) { tillT = 0; store(); }
   }
 
   /* ---------- Zusammen fahren: über das Online-Spiel von AutoVerse ---------- */
   const PAINTS = ['#d8321f', '#f2b632', '#3f9b4f', '#2a6fb0', '#7a4fb5', '#e87fb0', '#2b2f36', '#f3ead6'];
   const say = (t) => { $('netmsg').textContent = t || ''; };
-  const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
   const redraw = () => w.plots.forEach((p, i) => { if (p.sig !== sigOf(i)) { drawPlot(i); clearSolid(i); } });
   const swap = (st) => { for (const k in save) delete save[k]; Object.assign(save, st); sndUi(); redraw(); $('mm').textContent = euro(save.money); };
   /* Eigene Shops mit der gemeinsamen Welt abgleichen: Platz belegen, bei Belegung umziehen, sonst Geld zurück */
@@ -241,36 +259,85 @@
     for (const i in NET.plots) if (NET.plots[i] && NET.plots[i].o === NET.pid && !st.shops.some((s) => s.plot === Number(i))) { await NET.claim(i, null); delete NET.plots[i]; }
     return note;
   }
+  const bonus = (q) => Math.round((clamp(Number(q.strength) || 1, 1, 10) - 1) * 0.2 * 10 + clamp(Number(q.speed) || 0, 0, 20) * 1.2) / 10; // höchstens +4,2 auf 35
+  const HEX = /^#[0-9a-f]{6}$/i;
+  /* Lackfarbe aus dem Foto: kräftigste Farbe der Bildmitte, die sich vom Rand (Untergrund) abhebt */
+  const photoColor = async (id) => {
+    const key = 'av-fahren-foto-' + id, old = pref(key); if (HEX.test(old)) return old;
+    const url = await AVD.photo(id); if (!url) return null; const im = new Image(); im.src = url; await im.decode();
+    const n = 48, cn = document.createElement('canvas'); cn.width = cn.height = n; const g = cn.getContext('2d', { willReadFrequently: true }), s = Math.min(im.naturalWidth, im.naturalHeight); g.drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, n, n);
+    const d = g.getImageData(0, 0, n, n).data, at = (x, y) => { const k = (y * n + x) * 4; return [d[k], d[k + 1], d[k + 2]]; }, edge = []; for (let i = 0; i < n; i += 2) edge.push(at(i, 1), at(i, n - 2), at(1, i), at(n - 2, i));
+    const bins = {}; for (let y = 6; y < n - 6; y++) for (let x = 6; x < n - 6; x++) {
+      const p = at(x, y), mx = Math.max(...p), mn = Math.min(...p), sat = mx ? (mx - mn) / mx : 0; let diff = 0; for (const e of edge) diff += Math.min(120, Math.hypot(p[0] - e[0], p[1] - e[1], p[2] - e[2])); diff /= edge.length * 120;
+      let h = 'n' + (mx >> 6); if (sat > 0.25 && mx > 50) { const q = mx - mn, H = mx === p[0] ? ((p[1] - p[2]) / q + 6) % 6 : mx === p[1] ? (p[2] - p[0]) / q + 2 : (p[0] - p[1]) / q + 4; h = 'c' + Math.round(H * 2) % 12; }
+      const wt = Math.max(0, diff - 0.25) * (0.25 + sat) * (1.3 - Math.hypot(x - n / 2, y - n / 2) / n), b = bins[h] = bins[h] || [0, 0, 0, 0]; b[0] += wt; for (let i = 0; i < 3; i++) b[i + 1] += p[i] * wt; }
+    let best = null; for (const k in bins) if (!best || bins[k][0] > best[0]) best = bins[k]; if (!best || best[0] < 4) return null;
+    const c3 = new T3.Color(best[1] / best[0] / 255, best[2] / best[0] / 255, best[3] / best[0] / 255), l = {}; c3.getHSL(l); if (l.s > 0.2) c3.setHSL(l.h, Math.min(0.9, l.s * 1.25), clamp(l.l, 0.34, 0.6)); // Fotos sind oft blass oder dunkel
+    const out = '#' + c3.getHexString(); pref(key, out); return out;
+  };
+  let me = null, mine = null, live = null, alone = false; // Profil, Auto, laufende Anmeldung
+  const sigNow = (i) => [i.mode, i.code, i.mode === 'client' ? i.pid : ''].join();
+  const colOf = (q) => { const v = pref('av-fahren-farbe-' + q.id); if (HEX.test(v)) return v; const f = q.photoId && pref('av-fahren-foto-' + q.photoId); if (HEX.test(f)) return f; let h = 0; for (const ch of q.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return PAINTS[h % PAINTS.length]; };
+  const formOf = (q) => forms[pref('av-fahren-form-' + q.id)] ? pref('av-fahren-form-' + q.id) : 'pickup';
+  const dress = () => { if (mine) { paint.color.set(colOf(mine)); myForm = setForm(formOf(mine)); } };
+  const thumb = (q) => { const i = document.createElement(q.photoId ? 'img' : 'i'); i.className = 'thumb'; if (q.photoId) { i.alt = ''; AVD.photo(q.photoId).then((u) => { if (u) i.src = u; }).catch(() => {}); } else i.style.background = colOf(q); return i; };
+  const tint = (q) => { if (q && q.photoId && !HEX.test(pref('av-fahren-foto-' + q.photoId))) return photoColor(q.photoId).catch((e) => { console.warn(e); return null; }); return Promise.resolve(null); };
+  /* Profil und Auto bestimmen: nur Autos, die dem Profil in AutoVerse gehören */
+  const choose = (info) => {
+    const ids = info.players.map((p) => p.id); let pid = info.want && info.mode !== 'client' ? (info.players.find((p) => AVD.cars(p.id).some((q) => q.id === info.want)) || {}).id : null;
+    if (!pid && info.pid && info.pid !== pref('av-fahren-aktiv')) { pid = info.pid; pref('av-fahren-aktiv', pid); } // in AutoVerse wurde der Spieler gewechselt
+    if (!pid) pid = info.mode === 'client' ? info.pid : me && ids.includes(me.id) ? me.id : ids.includes(pref('av-fahren-profil')) ? pref('av-fahren-profil') : info.pid || ids[0];
+    me = info.players.find((p) => p.id === pid) || null; const cars = me ? AVD.cars(me.id) : [], w1 = info.want && cars.find((q) => q.id === info.want); if (w1) pref('av-fahren-auto-' + me.id, w1.id);
+    mine = cars.find((q) => me && q.id === pref('av-fahren-auto-' + me.id)) || cars[0] || null; dress();
+  };
+  function startUi() {
+    if (!AVD) return; const info = AVD.info(); choose(info); badge(info.pending);
+    const ok = !!mine && info.ready; $('bstart').hidden = $('brace').hidden = !ok; $('mycar').hidden = !mine; $('nocar').hidden = !!mine;
+    if (mine) { $('mycar').replaceChildren(thumb(mine), el('span', mine.name), el('small', 'Garage')); const q = mine; tint(q).then((h) => { if (h && mine && mine.id === q.id) dress(); }); }
+    $('nocart').textContent = !me ? (info.ready ? 'Leg zuerst in AutoVerse einen Spieler an.' : 'Der Spielleiter muss dich noch freigeben.') : me.name + ' hat noch kein Auto. ' + (info.canScan ? 'Scann ein Spielzeugauto ein, dann kannst du damit fahren.' : 'Kauf eins beim Autohändler oder lass den Spielleiter deins einscannen.');
+    $('bscan').textContent = !me || !info.ready ? 'Zu AutoVerse' : info.canScan ? 'Auto scannen' : 'Zum Autohändler'; $('bscan').onclick = () => leaveTo(!me ? 'players' : !info.ready ? 'online' : info.canScan ? 'scan' : 'dealer');
+    if (!live) { const st = localAcct(me && me.id); $('mm').textContent = euro(st.money) + ' Fahrgeld'; }
+    say(info.code ? (alone ? 'Du fährst allein, die anderen sehen dich nicht.' : 'Zusammen fahren mit Spielcode ' + info.code) : 'Zusammen fahren: Starte in AutoVerse ein Online-Spiel.'); $('bonline').hidden = !!info.code && !alone; $('bonline').textContent = info.code ? 'Wieder zusammen fahren' : 'Online-Spiel öffnen'; $('bonline').onclick = () => { if (info.code) { alone = false; signOff(); startUi(); } else leaveTo('online'); };
+  }
+  const localAcct = (pid) => { let o = null; try { o = JSON.parse(localStorage.getItem(pid ? 'av-fahren-' + pid : SAVE)); } catch (e) { /* neu */ } return SH.load(o, w.plots.length); };
   function garage() {
-    let sel = pref('av-fahren-auto-' + NET.pid); const list = NET.garage.length ? NET.garage : [{ id: 'leih', name: 'Leihwagen', strength: 1, speed: 0 }];
-    if (!list.some((q) => q.id === sel)) sel = list[0].id;
-    const colOf = (id) => { const v = pref('av-fahren-farbe-' + id); if (PAINTS.includes(v)) return v; let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return PAINTS[h % PAINTS.length]; };
-    const draw = () => { const p = $('gbody'); p.replaceChildren(el('h2', 'Deine Garage'));
-      if (NET.host) { const s = document.createElement('select'); s.id = 'gwho'; s.setAttribute('aria-label', 'Profil'); for (const q of NET.players) { const o = el('option', q.name); o.value = q.id; o.selected = q.id === NET.pid; s.append(o); } s.onchange = () => { NET.choose(s.value); garage(); }; p.append(el('p', 'Du bist Spielleiter. Wer fährt auf diesem Gerät?'), s); } else p.append(el('p', 'Du fährst als ' + NET.name + '.'));
-      if (!NET.garage.length) p.append(el('p', 'Du hast in AutoVerse noch kein Auto, also bekommst du einen Leihwagen.'));
-      const box1 = el('div', null, 'cars'); for (const q of list) { const b = btn(q.name, () => { sel = q.id; pref('av-fahren-auto-' + NET.pid, sel); draw(); }, false, 'pickc'); b.setAttribute('aria-pressed', String(q.id === sel)); const dot = el('i'); dot.style.background = colOf(q.id); b.prepend(dot); b.append(el('small', '+' + bonus(q).toFixed(1).replace('.', ',') + ' Tempo')); box1.append(b); } p.append(box1);
-      const cs = el('div', null, 'paints'); for (const h of PAINTS) { const b = btn('', () => { pref('av-fahren-farbe-' + sel, h); draw(); }, false, 'sw'); b.style.background = h; b.setAttribute('aria-label', 'Farbe ' + (PAINTS.indexOf(h) + 1)); b.setAttribute('aria-pressed', String(h === colOf(sel))); cs.append(b); } p.append(el('p', 'Lackfarbe'), cs);
-      paint.color.set(colOf(sel)); };
-    draw(); show('garage');
-    $('gstart').onclick = async () => {
-      const b = $('gstart'); b.disabled = true; audio();
-      try {
-        const q = list.find((x) => x.id === sel); saveKey = 'av-fahren-' + NET.pid; let loc = null; try { loc = JSON.parse(localStorage.getItem(saveKey)); } catch (e) { /* neu */ }
-        const srv = await NET.loadAcct(), pickd = srv && (!loc || (srv.ts || 0) > (loc.ts || 0)) ? srv : loc, st = SH.load(pickd, w.plots.length), note = await settle(st);
-        NET.onPlots = redraw; NET.onCars = syncCars; NET.onPos = gotPos; NET.onEnd = () => { toMenu(); offline(); say('Das Online-Spiel wurde beendet. Deine Shops bleiben auf diesem Gerät gespeichert.'); };
-        myTop = bonus(q); NET.enter({ name: q.name, color: colOf(sel) }); swap(st); store(); syncAcct(); startRun(false); if (note) pop(note);
-      } catch (e) { console.warn(e); offline(); say(e.user ? e.message : 'Beitritt fehlgeschlagen. Bitte nochmal versuchen.'); show('start'); }
-      b.disabled = false;
-    };
+    const info = AVD.info(), p = $('gbody'); choose(info); p.replaceChildren(el('h2', 'Garage'));
+    if (info.players.length > 1) { const s = document.createElement('select'); s.id = 'gwho'; s.setAttribute('aria-label', 'Wer fährt?'); for (const q of info.players) { const o = el('option', q.name); o.value = q.id; o.selected = me && q.id === me.id; s.append(o); } s.onchange = () => { signOff(); me = info.players.find((q) => q.id === s.value); pref('av-fahren-profil', me.id); garage(); }; p.append(s); }
+    const cars = me ? AVD.cars(me.id) : [], list = el('div', null, 'cars'); for (const q of cars) { const b = btn(null, () => { pref('av-fahren-auto-' + me.id, q.id); garage(); }, false, 'pickc'); b.setAttribute('aria-pressed', String(!!mine && q.id === mine.id)); b.append(thumb(q), el('span', q.name), el('small', '+' + bonus(q).toFixed(1).replace('.', ',') + ' Tempo')); list.append(b); }
+    p.append(cars.length ? list : el('p', 'Noch kein Auto eingescannt.'));
+    if (mine) {
+      const q = mine, fs = el('div', null, 'forms'); for (const k in FORMS) { const b = btn(FORMS[k], () => { pref('av-fahren-form-' + q.id, k); garage(); }, false, 'fm'); b.setAttribute('aria-pressed', String(k === formOf(q))); fs.append(b); } p.append(el('p', 'Bauform'), fs);
+      const cs = el('div', null, 'paints'), f = q.photoId && pref('av-fahren-foto-' + q.photoId), cols = (HEX.test(f) ? [f] : []).concat(PAINTS); cols.slice(0, 8).forEach((h, i) => { const b = btn('', () => { pref('av-fahren-farbe-' + q.id, h); garage(); }, false, 'sw'); b.style.background = h; b.setAttribute('aria-label', i === 0 && HEX.test(f) ? 'Farbe vom Foto' : 'Farbe ' + (i + 1)); b.setAttribute('aria-pressed', String(h === colOf(q))); cs.append(b); }); p.append(el('p', HEX.test(f) ? 'Lackfarbe, links die vom Foto' : 'Lackfarbe'), cs);
+      tint(q).then((h) => { if (h && !$('garage').hidden && mine && mine.id === q.id) garage(); });
+    }
+    show('garage');
   }
-  const bonus = (q) => Math.round((clamp(q.strength, 1, 10) - 1) * 0.2 * 10 + clamp(q.speed, 0, 20) * 1.2) / 10; // höchstens +4,2 auf 35
-  const offline = () => { syncAcct(); NET.leave(); for (const u in others) dropOther(u); myTop = 0; paint.color.set('#d8321f'); saveKey = SAVE; let o = null; try { o = JSON.parse(localStorage.getItem(SAVE)); } catch (e) { /* neu */ } swap(SH.load(o, w.plots.length)); syncCars(); };
-  $('gback').onclick = () => { offline(); show('start'); };
-  if (NET.available()) {
-    $('netbox').hidden = false; const s = NET.session();
-    if (s) { $('bnet').textContent = 'Zusammen fahren'; say('Spielcode ' + s.code); $('bnet').onclick = async () => { const b = $('bnet'); b.disabled = true; say('Verbinde …'); try { if (NET.online) offline(); await NET.connect(); say('Spielcode ' + NET.code); garage(); } catch (e) { say(e.message); } b.disabled = false; }; }
-    else { $('bnet').textContent = 'In AutoVerse beitreten'; say('Zum gemeinsamen Fahren brauchst du ein Online-Spiel in AutoVerse.'); $('bnet').onclick = () => { location.href = '../#online'; }; }
+  const signOff = () => { if (live) { store(); syncAcct(); } NET.leave(); for (const u in others) dropOther(u); live = null; syncCars(); };
+  /* Anmelden: Fahrgeld und Shops des Profils laden, online zusätzlich in die gemeinsame Welt eintreten */
+  async function begin(isRace) {
+    if (!AVD) return startRun(isRace); audio();
+    const info = AVD.info(); choose(info); if (!mine) return startUi();
+    const on = !!info.code && !alone, key = [sigNow(info), me.id, mine.id, colOf(mine), formOf(mine), on].join(); if (live && live.key === key && NET.online === on) return startRun(isRace);
+    pref('av-fahren-profil', me.id);
+    signOff(); $('bstart').disabled = $('brace').disabled = true; if (on) say('Verbinde …');
+    try {
+      saveKey = 'av-fahren-' + me.id; let st = localAcct(me.id), note = '';
+      if (on) { await NET.connect(info, me); const srv = await NET.loadAcct(); if (srv && (srv.ts || 0) > st.ts) st = SH.load(srv, w.plots.length); note = await settle(st); NET.onPlots = redraw; NET.onCars = syncCars; NET.onPos = gotPos; NET.onEnd = () => { signOff(); toMenu(); say('Das Online-Spiel wurde beendet. Deine Insel-Shops bleiben gespeichert.'); }; NET.enter({ name: mine.name, color: colOf(mine), form: formOf(mine) }); }
+      myTop = bonus(mine); live = { key, sig: sigNow(info), pid: me.id, car: mine.id }; swap(st); store(); syncAcct(); startRun(isRace); if (note) pop(note);
+    } catch (e) { console.warn(e); NET.leave(); say(e.user ? e.message : 'Verbindung fehlgeschlagen.'); $('bonline').hidden = false; $('bonline').textContent = 'Allein fahren'; $('bonline').onclick = () => { alone = true; startUi(); }; }
+    $('bstart').disabled = $('brace').disabled = false;
   }
+  const badge = (n) => { $('menun').textContent = n > 9 ? '9+' : n || ''; $('menun').hidden = !n; };
+  window.DriveGame = {
+    running: () => !!live && (away || mode === 'run' || mode === 'pause'), badge,
+    resume: () => { // zurück aus einem Menü
+      size(); const info = AVD.info(), okCar = live && AVD.cars(live.pid).some((q) => q.id === live.car), same = live && live.sig === sigNow(info) && (!info.want || info.want === live.car);
+      if (away && okCar && same) { away = false; badge(info.pending); mode = 'run'; $('hud').hidden = false; show(null); audio(); return; }
+      if (live && !(okCar && same)) { signOff(); if (mode !== 'menu') toMenu(); if (!okCar) { startUi(); say('Dein letztes Auto gehört dir nicht mehr. Wähl ein anderes.'); away = false; return; } }
+      if (mode === 'menu') { away = false; startUi(); if (!$('garage').hidden) garage(); }
+    }
+  };
+  if (AVD) { $('netbox').hidden = false; $('mycar').onclick = garage; $('gdone').onclick = () => { startUi(); show('start'); }; $('btomenu').onclick = () => leaveTo('home'); }
 
   /* ---------- Steuerung: ein Daumen (oder Tastatur) ---------- */
   let tid = null, ax = 0, ay = 0; const keys = {}, REACH = 58;
@@ -380,7 +447,8 @@
     const fv = (cam.aspect < 1 ? 70 : 56) + Math.min(9, Math.abs(f) * 0.24); if (Math.abs(cam.fov - fv) > 0.05) { cam.fov += (fv - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix(); }
   }
   let pr = Math.min(2, devicePixelRatio || 1);
-  const size = () => { const W = innerWidth, H = innerHeight; rend.setPixelRatio(pr); rend.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); }; addEventListener('resize', size); size();
+  const size = () => { const W = innerWidth, H = innerHeight; if (!W || !H) return; // gerade ausgeblendet
+    rend.setPixelRatio(pr); rend.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix(); }; addEventListener('resize', size); size();
 
   let slow = 0, dustT = 0, hudT = 0;
   function tick(dt) {
@@ -392,7 +460,7 @@
       dustT -= dt; if (!c.air && c.wet <= 0 && dustT <= 0 && (slip > 4.5 || (w.roadDist(c.x, c.z) > WD_ROAD && Math.abs(f) > 8))) { dustT = 0.045; puff(c.x - Math.sin(c.h) * 2, c.y + 0.3, c.z - Math.cos(c.h) * 2, 2, slip > 4.5 && w.roadDist(c.x, c.z) < WD_ROAD ? 0xf4f4f4 : 0xe6d49c, 0.8); }
       // Pfeil zeigt entlang der Straße, nicht durch den Berg
       let i = w.nearest(c.x, c.z); const td = Math.hypot(target.x - c.x, target.z - c.z), d0 = fld.dist[i]; while (fld.next[i] >= 0 && d0 - fld.dist[i] < 26) i = fld.next[i]; const q = td < 30 ? target : w.nodes[i];
-      arrow.visible = true; arrow.position.set(c.x, c.y + 4.9 + Math.sin(clockT * 5) * 0.15, c.z); let da = Math.atan2(q.x - c.x, q.z - c.z) - arrow.rotation.y; arrow.rotation.y += Math.atan2(Math.sin(da), Math.cos(da)) * Math.min(1, dt * 9);
+      arrow.visible = true; arrow.position.set(c.x, c.y + 5.6 + Math.sin(clockT * 5) * 0.15, c.z); let da = Math.atan2(q.x - c.x, q.z - c.z) - arrow.rotation.y; arrow.rotation.y += Math.atan2(Math.sin(da), Math.cos(da)) * Math.min(1, dt * 9);
       mark.children[0].scale.setScalar(1 + Math.sin(clockT * 5) * 0.04);
       hudT -= dt; if (hudT <= 0) { hudT = 0.1; const t = Math.max(0, Math.ceil(time)); const timed = race || (carrying && !goods); $('clock').style.visibility = timed && (race || !late) ? '' : 'hidden'; $('clock').textContent = t; $('clock').classList.toggle('low', t <= (race ? 10 : 5)); $('jobd').textContent = Math.round(Math.max(td, d0) / 5) * 5 + ' m' + (carrying && !goods ? ', bringt ' + euro(late ? Math.round(pay / 20) * 10 : pay) : goods && carrying ? ', ' + goods.n + ' Kisten' : ''); drawMini(); }
       if (engG) { const a = Math.abs(f), g = a % 13 / 13; eng.frequency.setTargetAtTime(48 + g * 42 + a * 1.3, ac.currentTime, 0.05); flt.frequency.setTargetAtTime(260 + a * 16, ac.currentTime, 0.08); engG.gain.setTargetAtTime(input.gas ? 0.13 : 0.06, ac.currentTime, 0.08); }
@@ -411,8 +479,8 @@
       if (fps.n % 90 === 0 && slow > 0.024) { if (pr > 1.01) { pr = Math.max(1, pr - 0.35); size(); } else if (rend.shadowMap.enabled) { rend.shadowMap.enabled = false; sun.castShadow = false; scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; }); } } }
     tick(Math.min(raw, 0.06)); if (mode !== 'pause' || NET.online) rend.render(scene, cam);
   }
-  $('bstart').disabled = $('brace').disabled = false; $('bstart').textContent = 'Losfahren'; if (document.fonts && document.fonts.load) document.fonts.load('600 40px Fredoka').then(() => save.shops.concat(w.plots.map((p, i) => ({ plot: i }))).forEach((q) => drawPlot(q.plot))).catch(() => {}); // Schilder mit geladener Schrift neu malen
+  $('bstart').disabled = $('brace').disabled = false; $('bstart').textContent = 'Losfahren'; if (AVD) startUi(); if (document.fonts && document.fonts.load) document.fonts.load('600 40px Fredoka').then(() => save.shops.concat(w.plots.map((p, i) => ({ plot: i }))).forEach((q) => drawPlot(q.plot))).catch(() => {}); // Schilder mit geladener Schrift neu malen
   requestAnimationFrame(frame);
   // Nur für Tests: Uhr anhalten und Einzelbilder rechnen
-  window.__drive = { others, NET, save, shopPanel, get x() { return { race, goods, goto, near, pay, late }; }, view: (x, y, z, a, b, d) => { sun.position.set(a + SUN.x, b + SUN.y, d + SUN.z); sun.target.position.set(a, b, d); cam.fov = 55; cam.updateProjectionMatrix(); cam.position.set(x, y, z); cam.lookAt(a, b, d); rend.render(scene, cam); }, w, c, input, tick, render: () => rend.render(scene, cam), stop: () => { manual = true; }, info: () => rend.info.render, get s() { return { mode, time, cash, done, target, fld, carrying, slip, ramps, towers, trees }; }, setMode: (m) => { mode = m; } };
+  window.__drive = { form: (k) => { myForm = setForm(k); }, others, NET, save, shopPanel, get x() { return { race, goods, goto, near, pay, late }; }, view: (x, y, z, a, b, d) => { sun.position.set(a + SUN.x, b + SUN.y, d + SUN.z); sun.target.position.set(a, b, d); cam.fov = 55; cam.updateProjectionMatrix(); cam.position.set(x, y, z); cam.lookAt(a, b, d); rend.render(scene, cam); }, w, c, input, tick, render: () => rend.render(scene, cam), stop: () => { manual = true; }, info: () => rend.info.render, get s() { return { mode, time, cash, done, target, fld, carrying, slip, ramps, towers, trees }; }, setMode: (m) => { mode = m; } };
 })();

@@ -35,11 +35,13 @@
       ],
       places: [
         { name: 'Hafen', at: [12, 23], off: [-2, 1.2], kind: 'crane' },
-        { name: 'Marktplatz', at: [33, 37], off: [-1.6, -2.4], kind: 'market' },
-        { name: 'Bergstation', at: [34, 20.5], off: [0.3, 2.3], kind: 'tower' },
-        { name: 'Burg', at: [16, 40], off: [-2.6, 2], kind: 'castle' },
-        { name: 'Leuchtturm', at: [57.5, 9.4], off: [1.6, -1.4], kind: 'light' },
-        { name: 'Werkstatt', at: [51, 44], off: [2, 1.4], kind: 'garage' },
+        { name: 'Bank', at: [43, 36], off: [0.4, 2.4], kind: 'bank', menu: 'bank', act: 'Bank öffnen', what: 'Weltbank' },
+        { name: 'Autohaus', at: [43, 10.5], off: [-0.2, 2.5], kind: 'dealer', menu: 'dealer', act: 'Zum Autohändler', what: 'Autos kaufen' },
+        { name: 'Marktplatz', at: [33, 37], off: [-1.6, -2.4], kind: 'market', menu: 'shops', act: 'Markt öffnen', what: 'AutoVerse-Shops' },
+        { name: 'Bergstation', at: [34, 20.5], off: [0.3, 2.3], kind: 'tower', menu: 'world', act: 'Weltkarte öffnen', what: 'Weltkarte' },
+        { name: 'Burg', at: [16, 40], off: [-2.6, 2], kind: 'castle', menu: 'auctions', act: 'Zu den Auktionen', what: 'Auktionen' },
+        { name: 'Leuchtturm', at: [57.5, 9.4], off: [1.6, -1.4], kind: 'light', menu: 'weather', act: 'Wetter öffnen', what: 'Wetter' },
+        { name: 'Garage', at: [51, 44], off: [2, 1.4], kind: 'garage', menu: 'cars', act: 'Garage öffnen', what: 'Deine Autos' },
         { name: 'Strandbude', at: [33, 51], off: [0.4, 2.1], kind: 'beach' }
       ]
     };
@@ -114,7 +116,7 @@
       while (open.size) { let u = -1; for (const o of open) if (u < 0 || dist[o] < dist[u]) u = o; open.delete(u); for (const [v, l] of key[u]) if (dist[u] + l < dist[v]) { dist[v] = dist[u] + l; next[v] = u; open.add(v); } }
       return { dist, next };
     };
-    const places = map.places.map((p) => { const n = nodes[nearest(p.at[0] * S, p.at[1] * S)]; return { name: p.name, kind: p.kind, x: n.x, z: n.z, bx: n.x + p.off[0] * S, bz: n.z + p.off[1] * S }; });
+    const places = map.places.map((p) => { const n = nodes[nearest(p.at[0] * S, p.at[1] * S)]; return { name: p.name, kind: p.kind, menu: p.menu, act: p.act, what: p.what, x: n.x, z: n.z, bx: n.x + p.off[0] * S, bz: n.z + p.off[1] * S }; });
     /* Bauplätze für eigene Shops: ebene Stellen direkt an der Straße, möglichst weit auseinander */
     const cand = [];
     roads.slice(0, 4).forEach((r) => r.pts.forEach((p, i) => { if (i % 3 || i < 6 || i > r.pts.length - 6) return; const l = Math.hypot(p.dx, p.dz) || 1; for (const s of [-1, 1]) {
