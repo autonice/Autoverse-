@@ -43,6 +43,34 @@
           "$uid": {
             ".read": "auth != null && auth.uid === $uid && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/ok').val() === true"
           }
+        },
+        "drive": {
+          ".read": "auth != null && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/ok').val() === true",
+          "cars": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/ok').val() === true",
+              ".validate": "newData.child('p').isString() && (newData.child('p').val() === root.child('games/'+$code+'/devices/'+auth.uid+'/grant/playerId').val() || root.child('games/'+$code+'/meta/hostUid').val() === auth.uid) && newData.child('n').isString() && newData.child('n').val().length <= 24 && newData.child('a').isString() && newData.child('a').val().length <= 30 && newData.child('c').isString() && newData.child('c').val().length <= 7"
+            }
+          },
+          "pos": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/ok').val() === true",
+              ".validate": "newData.isString() && newData.val().length <= 90"
+            }
+          },
+          "plots": {
+            "$plot": {
+              ".write": "auth != null && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/ok').val() === true && (!data.exists() || data.child('o').val() === root.child('games/'+$code+'/devices/'+auth.uid+'/grant/playerId').val()) && (!newData.exists() || newData.child('o').val() === root.child('games/'+$code+'/devices/'+auth.uid+'/grant/playerId').val())",
+              ".validate": "$plot.matches(/^[0-9]{1,2}$/) && newData.child('o').isString() && newData.child('t').isString() && newData.child('t').val().length <= 10 && newData.child('n').isString() && newData.child('n').val().length <= 18 && newData.child('l').isNumber()"
+            }
+          }
+        },
+        "driveacct": {
+          "$pid": {
+            ".read": "auth != null && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/ok').val() === true && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/playerId').val() === $pid",
+            ".write": "auth != null && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/ok').val() === true && root.child('games/'+$code+'/devices/'+auth.uid+'/grant/playerId').val() === $pid",
+            ".validate": "newData.child('json').isString() && newData.child('json').val().length < 6000 && newData.child('ts').isNumber()"
+          }
         }
       }
     }

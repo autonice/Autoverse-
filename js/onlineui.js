@@ -24,6 +24,7 @@
 
   const devName = () => { const ua = navigator.userAgent; return /iPad/.test(ua) ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : 'Computer'; };
 
+  const driveLink = '<a class="btn pri block" style="margin-top:12px" href="fahren/">🚗 Zusammen fahren</a>';
   V.online = (code) => {
     const st = O.status();
     if (O.mode === 'host') {
@@ -34,7 +35,7 @@
         title: 'Online-Spiel', parent: 'more',
         html: '<div class="card hl center"><div class="small muted">Spielcode</div><div class="big-money" style="letter-spacing:6px;font-size:40px" data-code>' + esc(O.code) + '</div>' +
           '<div class="small ' + (st.cls === 'ok' ? 'pos' : 'neg') + '">' + esc(st.text) + '</div>' +
-          '<div class="btnrow" style="margin-top:12px"><button class="btn" data-act="share">🔗 Link teilen</button></div>' +
+          '<div class="btnrow" style="margin-top:12px"><button class="btn" data-act="share">🔗 Link teilen</button></div>' + driveLink +
           '<p class="small muted" style="margin-bottom:0">Mitspieler öffnen AutoVerse, tippen auf „Mit Code beitreten“ und wählen ihr Profil. Du gibst sie hier frei.</p></div>' +
           '<div class="sec"><h2>Wartet auf Freigabe</h2></div>' + (pend.length ? '<div class="list">' + pend.map(([id, d]) => { const h = d.hello || {}; const p = C.player(h.playerId); return '<div class="item"><span class="avatar">📱</span><div class="mid"><div class="t">' + esc(h.name || 'Gerät') + '</div><div class="s">möchte spielen als <b>' + esc(p ? p.name : '?') + '</b></div></div><button class="btn sm pri" data-act="ok" data-d="' + esc(id) + '" data-p="' + esc(h.playerId || '') + '">Freigeben</button><button class="btn sm ghost" data-act="kick" data-d="' + esc(id) + '">✕</button></div>'; }).join('') + '</div>' : UI.empty('📱', 'Niemand wartet.')) +
           '<div class="sec"><h2>Verbundene Geräte</h2></div>' + (ok.length ? '<div class="list">' + ok.map(([id, d]) => { const p = C.player(d.grant.playerId); return '<div class="item">' + UI.avatar(p) + '<div class="mid"><div class="t">' + esc(p ? p.name : '?') + '</div><div class="s">' + esc((d.hello && d.hello.name) || 'Gerät') + '</div></div><button class="btn sm ghost" data-act="kick" data-d="' + esc(id) + '">Trennen</button></div>'; }).join('') + '</div>' : UI.empty('🔌', 'Noch keine Mitspieler verbunden.')) +
@@ -52,7 +53,7 @@
       const p = C.player(O.playerId);
       return {
         title: 'Online-Spiel', parent: 'more',
-        html: '<div class="card hl center"><div class="small muted">Verbunden mit Spiel</div><div class="big-money" style="letter-spacing:6px">' + esc(O.code) + '</div><div class="small ' + (st.cls === 'ok' ? 'pos' : 'neg') + '">' + esc(st.text) + '</div></div>' +
+        html: '<div class="card hl center"><div class="small muted">Verbunden mit Spiel</div><div class="big-money" style="letter-spacing:6px">' + esc(O.code) + '</div><div class="small ' + (st.cls === 'ok' ? 'pos' : 'neg') + '">' + esc(st.text) + '</div>' + (O.approved ? driveLink : '') + '</div>' +
           (O.approved ? '<div class="card"><div class="row">' + UI.avatar(p) + '<div class="grow"><div class="small muted">Du spielst als</div><b>' + esc(p ? p.name : '?') + '</b></div></div><p class="small muted" style="margin-bottom:0">Deine Aktionen gehen an den Spielleiter und werden dort gebucht. Ohne Verbindung sind Geld-Aktionen gesperrt.</p></div>'
             : '<div class="card center"><div style="font-size:40px">⏳</div><b>Warte auf Freigabe</b><p class="small muted">Der Spielleiter muss dich auf seinem Gerät unter „Online-Spiel“ freigeben.</p></div>') +
           '<button class="btn ghost block" style="margin-top:14px" data-act="leave">Online-Spiel verlassen</button><p class="small muted center">Deine eigenen Spielstände auf diesem Gerät bleiben unverändert.</p>',
