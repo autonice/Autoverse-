@@ -35,10 +35,10 @@
       ],
       places: [
         { name: 'Hafen', at: [12, 23], off: [-2, 1.2], kind: 'crane' },
-        { name: 'Bank', at: [43, 36], off: [0.4, 2.4], kind: 'bank', menu: 'bank', act: 'Bank öffnen', what: 'Weltbank' },
+        { name: 'Bank', at: [43, 36], off: [0.4, 2.4], kind: 'bank', menu: 'bank', act: 'Bank öffnen', what: 'Geld und Kredite' },
         { name: 'Autohaus', at: [43, 10.5], off: [-0.2, 2.5], kind: 'dealer', menu: 'dealer', act: 'Zum Autohändler', what: 'Autos kaufen' },
-        { name: 'Marktplatz', at: [33, 37], off: [-1.6, -2.4], kind: 'market', menu: 'shops', act: 'Markt öffnen', what: 'AutoVerse-Shops' },
-        { name: 'Bergstation', at: [34, 20.5], off: [0.3, 2.3], kind: 'tower', menu: 'world', act: 'Weltkarte öffnen', what: 'Weltkarte' },
+        { name: 'Marktplatz', at: [33, 37], off: [-1.6, -2.4], kind: 'market', menu: 'shops', act: 'Markt öffnen', what: 'Kaufen und tauschen' },
+        { name: 'Bergstation', at: [34, 20.5], off: [0.3, 2.3], kind: 'tower', menu: 'world', act: 'Weltkarte öffnen', what: 'Karte und Land' },
         { name: 'Burg', at: [16, 40], off: [-2.6, 2], kind: 'castle', menu: 'auctions', act: 'Zu den Auktionen', what: 'Auktionen' },
         { name: 'Leuchtturm', at: [57.5, 9.4], off: [1.6, -1.4], kind: 'light', menu: 'weather', act: 'Wetter öffnen', what: 'Wetter' },
         { name: 'Garage', at: [51, 44], off: [2, 1.4], kind: 'garage', menu: 'cars', act: 'Garage öffnen', what: 'Deine Autos' },

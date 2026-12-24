@@ -29,8 +29,11 @@
   N.loadAcct = async () => { try { const v = (await F.get(r('driveacct/' + N.pid))).val(); return v && v.json ? JSON.parse(v.json) : null; } catch (e) { throw friendly(e); } };
   /* erst schreiben, dann gilt der Platz: die Regeln lassen je Bauplatz nur einen Besitzer zu */
   N.claim = async (i, o) => { try { await timeout(F.set(r('drive/plots/' + i), o), 'zu langsam'); return true; } catch (e) { return false; } };
+  let me = null;
+  /* Auto unterwegs gewechselt oder umlackiert */
+  N.restyle = (car) => { if (!N.online) return; Object.assign(me, { c: car.color, a: car.name.slice(0, 30), b: car.form }); if (N.connected) F.set(r('drive/cars/' + N.uid), me).catch(console.warn); };
   N.enter = (car) => { // sichtbar werden und mithören
-    N.online = true; const me = { p: N.pid, n: N.name.slice(0, 24), c: car.color, a: car.name.slice(0, 30), b: car.form };
+    N.online = true; me = { p: N.pid, n: N.name.slice(0, 24), c: car.color, a: car.name.slice(0, 30), b: car.form };
     const car0 = r('drive/cars/' + N.uid), pos0 = r('drive/pos/' + N.uid);
     announce = () => { F.onDisconnect(car0).remove(); F.onDisconnect(pos0).remove(); F.set(car0, me).catch(console.warn); last = null; };
     const on = (q, fn) => unsubs.push(F.onValue(q, (s) => fn(s.val() || {}), (e) => { console.warn(e); if (N.online) { N.leave(); N.onEnd && N.onEnd(); } }));

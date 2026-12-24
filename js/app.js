@@ -6,6 +6,7 @@
       if (!window.indexedDB) throw new Error('Dieser Browser unterstützt keine lokale Datenbank (IndexedDB).');
       await AV.C.boot();
       AV.UI.init();
+      AV.Drive.autostart();
     } catch (e) {
       console.error(e);
       document.querySelector('main').innerHTML = '<div class="empty" style="margin-top:20vh"><div class="ic">⚠️</div><b>AutoVerse konnte nicht starten.</b><br>' + AV.U.esc(e.message || e) +

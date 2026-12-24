@@ -101,6 +101,7 @@
     repayLoan: (P, id) => { const l = C.loan(id); own(l && l.borrowerId, P, 'Kredit'); },
     declineLoan: (P, id) => { const l = C.loan(id); own(l && l.borrowerId, P, 'Kredit'); },
     approveLoan: () => host(),
+    driveBook: (P, pid) => { if (pid !== P) fail('Du kannst nur für dich selbst buchen.'); },
     updateCar: (P, id, patch) => { own(carOf(id).ownerId, P, 'Auto'); if (Object.keys(patch || {}).some((k) => !['name', 'notes'].includes(k))) fail('Du darfst nur Name und Notizen deines Autos ändern.'); }
   };
   O.PERMS = PERMS;
@@ -147,6 +148,7 @@
     d.loans = (d.loans || []).filter((l) => M(l.borrowerId));
     d.offers = (d.offers || []).filter((o) => o.a === P || o.b === P);
     d.bank = { balance: d.bank.balance, supply: 0, salaryRound: d.bank.salaryRound };
+    d.drive = d.drive && d.drive[P] ? { [P]: d.drive[P] } : {};
     d.usedKeys = []; d.listings = []; d.activePlayerId = P;
     return d;
   };
